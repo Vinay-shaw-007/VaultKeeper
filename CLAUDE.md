@@ -4,11 +4,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-VaultKeeper is a password manager at the end of **Phase 1 (scaffold)**. The layer structure, DI graph, Room/SQLCipher wiring and navigation graph all exist and compile; almost nothing is implemented.
+VaultKeeper is a password manager at the end of **Phase 2 (security layer)**.
 
-What is real: the package layout, the Hilt graph, the Room entity/DAO/database, the NavHost and its five placeholder screens. What is not: every `@Provides` body in `di/` is `TODO()`, every `security/` method is `TODO()`, and every screen renders `PlaceholderScreen`. Grep `TODO(Phase` to find the open work — the phase number in each marker says when it is due. There are no ViewModels yet.
+What is real: the package layout and Hilt graph; the Room entity/DAO/database, now opened through SQLCipher with a Keystore-wrapped passphrase; AES-256-GCM encrypt/decrypt against a hardware-backed key; root detection gating `MainActivity`; and the NavHost with five placeholder screens.
 
-The directory is not a git repository.
+What is not: every screen still renders `PlaceholderScreen`, `DomainModule`'s four use-case providers are `TODO()`, and `BiometricAuthenticator` is a stub. There are no ViewModels yet, and **nothing in the running app opens the database** — Hilt providers are lazy and no screen consumes a repository, so the vault file is created by instrumented tests rather than by normal use until the UI phase wires it up.
+
+Grep `TODO(Phase` to find the open work; the phase number in each marker says when it is due.
+
+Git repository on branch `main`; Phase 1 is commit `f3091fe`.
 
 ## Commands
 
@@ -62,9 +66,14 @@ Single Gradle module `:app`, namespace and applicationId both `com.vaultkeeper.a
 domain/       model, repository interfaces, use-cases   (zero Android imports — plain JVM testable)
 data/         local/ (Room entity, DAO, VaultDatabase), repository/ (implements the domain interface)
 presentation/ navigation/, lock/, credential/, components/
-security/     KeystoreManager, VaultCrypto, RootDetection, BiometricAuthenticator
-di/           DataModule, DomainModule (Hilt, SingletonComponent)
+security/     KeyProvider, KeystoreManager, EncryptedPayload, VaultPassphraseProvider,
+              RootDetectionManager, BiometricAuthenticator (stub)
+di/           SecurityModule, DatabaseModule, DataModule, DomainModule (Hilt, SingletonComponent)
 ```
+
+The DI split is deliberate: `SecurityModule` owns the Keystore primitives, `DatabaseModule` owns Room and
+SQLCipher, and `DataModule` is left holding only the repository binding. The database is one consumer of the
+security layer, not its owner — Phase 3's unlock flow injects the same `KeystoreManager` without pulling Room in.
 
 **The repository interface lives in `domain`, its implementation in `data`.** That inversion is the point of the layout: use-cases compile and test with no Room or SQLCipher on the classpath, and `CredentialRepositoryImpl` is the single seam where a storage change stops propagating. Domain models and Room entities are separate types with mappers in `CredentialRepositoryImpl` — do not "simplify" by annotating the domain model with `@Entity`.
 
@@ -76,7 +85,19 @@ di/           DataModule, DomainModule (Hilt, SingletonComponent)
 
 **Theming lives in `app/src/main/java/com/vaultkeeper/app/ui/theme/`.** `VaultKeeperTheme` defaults to `dynamicColor = true`, so on API 31+ the Material You wallpaper palette wins and the hardcoded `Purple40`/`Purple80` values in `Color.kt` are ignored. Editing `Color.kt` and seeing no change on a modern device is expected — pass `dynamicColor = false` or change the default to make the static scheme take effect. The XML `Theme.VaultKeeper` in `res/values/themes.xml` is a bare `android:Theme.Material.Light.NoActionBar` used only as the pre-Compose window theme; all visible styling is Compose-side. `res/values/colors.xml` was deleted — nothing referenced it and Compose owns theming.
 
-**Encryption.** `net.zetetic:sqlcipher-android` (4.18.0), *not* the end-of-life `net.zetetic:android-database-sqlcipher` (4.5.4, 2022). It brings `androidx.sqlite` transitively, so no separate SQLite artifact is needed. `VaultDatabase` knows nothing about SQLCipher; the passphrase is injected as an open-helper factory in `DataModule`, which keeps the database testable unencrypted. `androidx.biometric` is deliberately absent — its newest release is 1.4.0-alpha07 and this project pins stable versions only, so `BiometricAuthenticator` is dependency-free until that changes.
+**Encryption.** `net.zetetic:sqlcipher-android` (4.18.0), *not* the end-of-life `net.zetetic:android-database-sqlcipher` (4.5.4, 2022). Consequences of that choice that will trip up anyone following older SQLCipher tutorials:
+
+- The factory class is **`net.zetetic.database.sqlcipher.SupportOpenHelperFactory(byte[])`**. `net.sqlcipher.database.SupportFactory` does not exist in this artifact.
+- **The native library does not self-load.** No class in the AAR calls `loadLibrary`, so `VaultKeeperApplication.onCreate` calls `System.loadLibrary("sqlcipher")`. Without it the first database open dies with `UnsatisfiedLinkError`. The old artifact's `SQLiteDatabase.loadLibs(context)` has no equivalent here.
+- The factory keeps the passphrase in a `private final byte[]` and re-reads it on every reopen, so **the array must not be zeroed** after being handed over. Its third constructor parameter is `enableWriteAheadLogging`, not `clearPassphrase`.
+
+**The passphrase is wrapped, never derived.** A Keystore key cannot produce key bytes — `getEncoded()` returns null by design, which is asserted in `KeystoreManagerInstrumentedTest`. So `VaultPassphraseProvider` generates 32 `SecureRandom` bytes once, encrypts them with the Keystore key, and stores only that ciphertext in plain `SharedPreferences`. Any scheme that claims to hash or derive the passphrase *from the key material* cannot work on Android. `EncryptedSharedPreferences` is not used and `androidx.security:security-crypto` was removed from the catalog — it was deprecated in April 2025 and would only add a redundant layer over data that is already ciphertext.
+
+`VaultDatabase` itself knows nothing about SQLCipher; the factory is applied to the Room builder in `DatabaseModule`, which keeps the database testable unencrypted.
+
+**Root detection is advisory-by-design but fails closed.** `RootDetectionManager` takes its inputs (su paths, `Build.TAGS`, emulator flag) as constructor parameters so the compromised path is provable on the JVM without rooting anything. Note that **stock emulator images report `test-keys`**, so that signal is ignored when the emulator check matches — otherwise every developer emulator would be declared compromised. An `su` binary is fatal everywhere, emulator included.
+
+`androidx.biometric` is deliberately absent — its newest release is 1.4.0-alpha07 and this project pins stable versions only, so `BiometricAuthenticator` is dependency-free until that changes.
 
 **Backups are on** (`allowBackup="true"`) with the template's placeholder `res/xml/backup_rules.xml` and `data_extraction_rules.xml`, which exclude nothing. The app is about to persist an encrypted vault — these rules must be revisited before Phase 2 ships.
 

@@ -78,7 +78,6 @@ dependencies {
     ksp(libs.androidx.room.compiler)
     implementation(libs.sqlcipher.android)
 
-    implementation(libs.androidx.security.crypto)
     implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)
