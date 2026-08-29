@@ -2,6 +2,8 @@ package com.vaultkeeper.app.di
 
 import android.content.Context
 import com.vaultkeeper.app.data.local.VaultDatabase
+import com.vaultkeeper.app.domain.export.DocumentStore
+import com.vaultkeeper.app.domain.export.VaultExportCodec
 import com.vaultkeeper.app.security.AndroidBiometricHelper
 import com.vaultkeeper.app.security.AndroidKeystoreKeyProvider
 import com.vaultkeeper.app.security.BiometricHelper
@@ -15,6 +17,8 @@ import com.vaultkeeper.app.security.SecureClipboard
 import com.vaultkeeper.app.security.SharedPreferencesVaultKeyStore
 import com.vaultkeeper.app.security.VaultPassphraseProvider
 import com.vaultkeeper.app.security.VaultSession
+import com.vaultkeeper.app.security.export.AesGcmVaultExportCodec
+import com.vaultkeeper.app.security.export.ContentResolverDocumentStore
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -94,4 +98,16 @@ object SecurityModule {
     @Provides
     @Singleton
     fun provideRootDetectionManager(): RootDetectionManager = RootDetectionManager()
+
+    // The codec is bound as its domain-declared interface, so the use-cases that consume it never
+    // see the concrete AES/PBKDF2 class -- the same inversion CredentialRepository uses. Singleton
+    // because it holds one configured Json instance and no per-call state.
+    @Provides
+    @Singleton
+    fun provideVaultExportCodec(): VaultExportCodec = AesGcmVaultExportCodec()
+
+    @Provides
+    @Singleton
+    fun provideDocumentStore(@ApplicationContext context: Context): DocumentStore =
+        ContentResolverDocumentStore(context)
 }

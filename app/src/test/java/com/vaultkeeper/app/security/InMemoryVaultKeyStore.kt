@@ -1,0 +1,51 @@
+package com.vaultkeeper.app.security
+
+/**
+ * [VaultKeyStore] in a few fields, standing in for SharedPreferences.
+ *
+ * Shared by every suite that needs a real PinManager without a device -- see [FakeKeyProvider] for
+ * the same seam drawn around the Keystore. It is a top-level class rather than a private one
+ * because two suites now build a PinManager, and two copies of this would drift.
+ */
+class InMemoryVaultKeyStore : VaultKeyStore {
+
+    private var pinWrapped: String? = null
+    private var salt: String? = null
+    private var biometricWrapped: String? = null
+    private var attempts = 0
+
+    override fun readPinWrappedPassphrase(): String? = pinWrapped
+
+    override fun writePinWrappedPassphrase(record: String) {
+        pinWrapped = record
+    }
+
+    override fun readPinSalt(): String? = salt
+
+    override fun writePinSalt(salt: String) {
+        this.salt = salt
+    }
+
+    override fun readBiometricWrappedPassphrase(): String? = biometricWrapped
+
+    override fun writeBiometricWrappedPassphrase(record: String) {
+        biometricWrapped = record
+    }
+
+    override fun clearBiometricWrappedPassphrase() {
+        biometricWrapped = null
+    }
+
+    override fun readFailedAttempts(): Int = attempts
+
+    override fun writeFailedAttempts(count: Int) {
+        attempts = count
+    }
+
+    override fun clear() {
+        pinWrapped = null
+        salt = null
+        biometricWrapped = null
+        attempts = 0
+    }
+}

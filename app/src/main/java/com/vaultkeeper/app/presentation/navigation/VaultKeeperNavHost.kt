@@ -7,6 +7,7 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
+import com.vaultkeeper.app.presentation.backup.VaultBackupScreen
 import com.vaultkeeper.app.presentation.credential.detail.CredentialDetailScreen
 import com.vaultkeeper.app.presentation.credential.form.CredentialFormScreen
 import com.vaultkeeper.app.presentation.credential.list.CredentialListScreen
@@ -63,7 +64,11 @@ fun VaultKeeperNavHost(
             CredentialListScreen(
                 onAddCredential = { navController.navigate(VaultRoute.ADD) },
                 onOpenCredential = { id -> navController.navigate(VaultRoute.detail(id)) },
+                onOpenBackup = { navController.navigate(VaultRoute.BACKUP) },
             )
+        }
+        composable(VaultRoute.BACKUP) {
+            VaultBackupScreen(onBack = { navController.popBackStack() })
         }
         composable(VaultRoute.ADD) {
             CredentialFormScreen(

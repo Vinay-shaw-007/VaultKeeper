@@ -4,8 +4,9 @@ package com.vaultkeeper.app.presentation.navigation
 // which is what stops "edit/{id}" in the graph from drifting away from "edit/1" at the call site.
 // The pattern constants and the builder functions are separate on purpose: NavHost registers the
 // pattern (with the {id} placeholder), while callers navigate with a filled-in path.
-// A later phase could swap this for Navigation's type-safe routes, which needs the
-// kotlinx-serialization plugin — a dependency this project deliberately does not add.
+// Navigation's type-safe routes would be a possible swap now that the kotlinx-serialization plugin
+// is present (added for the export format), but the graph deliberately still uses strings —
+// migrating is a real change to every call site, not a free upgrade.
 object VaultRoute {
 
     const val ARG_ID: String = "id"
@@ -18,6 +19,15 @@ object VaultRoute {
     const val ADD: String = "add"
     const val EDIT: String = "edit/{id}"
     const val DETAIL: String = "detail/{id}"
+
+    /**
+     * Backup and restore. Reachable only from LIST, i.e. only after an unlock.
+     *
+     * Being downstream of the lock is the structural half of the guarantee; the export flow also
+     * re-authenticates before it writes anything, because this is the one destination that can put
+     * every password into a file that leaves the device.
+     */
+    const val BACKUP: String = "backup"
 
     fun edit(id: Long): String = "edit/$id"
 

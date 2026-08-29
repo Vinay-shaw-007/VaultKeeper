@@ -44,8 +44,21 @@ interface CredentialDao {
     @Query("SELECT * FROM credentials WHERE id = :id")
     suspend fun getById(id: Long): CredentialEntity?
 
+    /** One-shot snapshot of the whole table, for export. Not a Flow: see the repository. */
+    @Query("SELECT * FROM credentials ORDER BY site_name COLLATE NOCASE ASC")
+    suspend fun getAll(): List<CredentialEntity>
+
     @Insert
     suspend fun insert(entity: CredentialEntity): Long
+
+    /**
+     * Bulk insert for import.
+     *
+     * Room runs a single @Insert of a list inside one transaction, which is the property that
+     * matters here: an interrupted import leaves the vault untouched rather than half-filled.
+     */
+    @Insert
+    suspend fun insertAll(entities: List<CredentialEntity>): List<Long>
 
     @Update
     suspend fun update(entity: CredentialEntity)

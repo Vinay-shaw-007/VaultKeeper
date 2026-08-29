@@ -29,7 +29,16 @@ class CredentialRepositoryImpl(
 
     override suspend fun getById(id: Long): Credential? = dao.getById(id)?.toDomain(keystore)
 
+    override suspend fun getAll(): List<Credential> = dao.getAll().map { it.toDomain(keystore) }
+
     override suspend fun add(credential: Credential): Long = dao.insert(credential.toEntity(keystore))
+
+    // Each imported password is encrypted with *this* device's Keystore key on the way in, by the
+    // same mapper every other write uses. That is the point of routing import through the
+    // repository rather than the DAO: the file's passwords were sealed under a passphrase the user
+    // typed, and they must not land in the column still in that form, or in no form at all.
+    override suspend fun addAll(credentials: List<Credential>): Int =
+        dao.insertAll(credentials.map { it.toEntity(keystore) }).size
 
     override suspend fun update(credential: Credential) = dao.update(credential.toEntity(keystore))
 

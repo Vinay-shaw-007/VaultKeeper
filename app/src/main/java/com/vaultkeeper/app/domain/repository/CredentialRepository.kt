@@ -13,7 +13,30 @@ interface CredentialRepository {
     fun search(query: String): Flow<List<Credential>>
     fun observeById(id: Long): Flow<Credential?>
     suspend fun getById(id: Long): Credential?
+
+    /**
+     * Every credential, decrypted, as a one-shot snapshot.
+     *
+     * A plain list rather than a Flow because the one caller -- export -- needs the vault as it is
+     * at the moment the user confirmed, not a subscription that would re-fire mid-write. Reads go
+     * through the same mapper as everything else, so this returns plaintext passwords: it is the
+     * one method in the app that materialises the whole vault in the clear, and the only legitimate
+     * reason to call it is to immediately re-encrypt under a passphrase the user just chose.
+     */
+    suspend fun getAll(): List<Credential>
+
     suspend fun add(credential: Credential): Long
+
+    /**
+     * Inserts [credentials] as new rows and returns how many landed.
+     *
+     * One call rather than a loop of [add] because Room wraps a single insert of a list in one
+     * transaction: an import either arrives whole or not at all, instead of leaving half a vault
+     * behind when the process dies partway. Ids on the incoming models are ignored -- the database
+     * assigns its own.
+     */
+    suspend fun addAll(credentials: List<Credential>): Int
+
     suspend fun update(credential: Credential)
     suspend fun delete(id: Long)
 }

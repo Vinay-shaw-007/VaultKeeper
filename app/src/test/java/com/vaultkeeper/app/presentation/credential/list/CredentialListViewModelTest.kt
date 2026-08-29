@@ -1,14 +1,11 @@
 package com.vaultkeeper.app.presentation.credential.list
 
 import com.vaultkeeper.app.domain.model.Credential
-import com.vaultkeeper.app.domain.repository.CredentialRepository
+import com.vaultkeeper.app.domain.repository.FakeCredentialRepository
 import com.vaultkeeper.app.domain.usecase.DeleteCredentialUseCase
 import com.vaultkeeper.app.domain.usecase.SearchCredentialsUseCase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -28,38 +25,6 @@ import org.junit.Test
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class CredentialListViewModelTest {
-
-    private class FakeCredentialRepository : CredentialRepository {
-        val stored = MutableStateFlow<List<Credential>>(emptyList())
-
-        override fun observeAll(): Flow<List<Credential>> = stored
-
-        override fun search(query: String): Flow<List<Credential>> = stored.map { list ->
-            list.filter {
-                it.siteName.contains(query, ignoreCase = true) ||
-                    it.siteUrl.orEmpty().contains(query, ignoreCase = true) ||
-                    it.username.contains(query, ignoreCase = true)
-            }
-        }
-
-        override fun observeById(id: Long): Flow<Credential?> =
-            stored.map { list -> list.find { it.id == id } }
-
-        override suspend fun getById(id: Long): Credential? = stored.value.find { it.id == id }
-
-        override suspend fun add(credential: Credential): Long {
-            stored.value += credential
-            return credential.id
-        }
-
-        override suspend fun update(credential: Credential) {
-            stored.value = stored.value.map { if (it.id == credential.id) credential else it }
-        }
-
-        override suspend fun delete(id: Long) {
-            stored.value = stored.value.filterNot { it.id == id }
-        }
-    }
 
     private val dispatcher = StandardTestDispatcher()
     private val repository = FakeCredentialRepository()

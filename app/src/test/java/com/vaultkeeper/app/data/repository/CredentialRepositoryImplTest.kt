@@ -45,11 +45,17 @@ class CredentialRepositoryImplTest {
 
         override suspend fun getById(id: Long): CredentialEntity? = rows.value.find { it.id == id }
 
+        override suspend fun getAll(): List<CredentialEntity> =
+            rows.value.sortedBy { it.siteName.lowercase() }
+
         override suspend fun insert(entity: CredentialEntity): Long {
             val id = nextId++
             rows.value += entity.copy(id = id)
             return id
         }
+
+        override suspend fun insertAll(entities: List<CredentialEntity>): List<Long> =
+            entities.map { insert(it) }
 
         override suspend fun update(entity: CredentialEntity) {
             rows.value = rows.value.map { if (it.id == entity.id) entity else it }

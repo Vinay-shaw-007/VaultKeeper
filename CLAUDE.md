@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-VaultKeeper is a password manager at the end of **Phase 4 (credential CRUD)** — the last planned phase. The app is feature-complete end to end: unlock, then add / view / edit / delete credentials with live search, four sort orders, and secure clipboard handling.
+VaultKeeper is a password manager past the end of **Phase 4 (credential CRUD)** — the last planned phase — plus a hardening pass and one post-phase feature, **encrypted export/import**. The app is feature-complete end to end: unlock, then add / view / edit / delete credentials with live search, four sort orders, secure clipboard handling, and an encrypted backup the user can carry to a new device.
 
 What is real: the package layout and Hilt graph; the Room entity/DAO/database opened through SQLCipher with a Keystore-wrapped passphrase; AES-256-GCM per-field password encryption on top of that; root detection gating `MainActivity`; the app lock (PBKDF2 PIN, `BIOMETRIC_STRONG` prompt, persisted five-strike lockout); and the full credential UI backed by a reactive `combine()` pipeline.
 
@@ -13,8 +13,9 @@ The unlock is cryptographic, not cosmetic: the SQLCipher passphrase exists only 
 What is still open:
 
 - **Release builds are unminified.** `optimization { enable = false }` on the release build type; R8 has never been exercised, so the keep rules in `app/src/main/keepRules/` are untested.
-- **There is no export or recovery path.** With backup off and the key device-bound, uninstalling or losing the phone loses the vault permanently, and a forgotten PIN is unrecoverable by design. An encrypted user-controlled export is the obvious next feature.
 - **A 4-digit PIN is the weakest remaining link.** Device binding makes an offline attack impossible and the lockout caps on-device guessing at roughly 17 hours for the whole keyspace, but a 6-digit minimum or an escalating lockout would be the cheap next hardening.
+- **Two pre-existing lint findings.** `AutoboxingStateCreation` at `CredentialListScreen.kt:90` (the `now` tick should be `mutableLongStateOf`) and `DataExtractionRules` on the manifest. The second is arguably a false positive here — the rules XMLs were deleted deliberately when backup was turned off — and would need a suppression rather than a file. Neither is new.
+- **The export path has not been driven on hardware.** Every layer is covered by JVM tests including a real-codec round trip, but the Storage Access Framework half (the two pickers, `ContentResolverDocumentStore`) has no device evidence yet.
 
 Git repository on branch `main`; Phase 1 is commit `f3091fe`, Phase 2 is `97d5756`, Phase 3 is `ac0e39e`.
 
@@ -43,7 +44,9 @@ The SDK location comes from the untracked `local.properties`; a fresh clone need
 
 ### Expected build output
 
-`clean build` is warning-free: zero Gradle warnings, zero Kotlin compiler warnings, zero lint findings. Treat a new warning as a regression to fix, not as noise to document.
+`clean build` is warning-free: zero Gradle warnings and zero Kotlin compiler warnings. Treat a new warning as a regression to fix, not as noise to document.
+
+Lint is **not** at zero — it reports the two findings listed under "What is still open" above, both of which predate the export feature. Check the count rather than assuming zero: `grep -o '"id" *: *"[A-Za-z]*"' app/build/reports/lint-results-debug.sarif | sort -u`. Anything beyond those two is new and belongs to whatever was just changed.
 
 One informational line is normal and is not a warning: `Unable to strip ... libsqlcipher.so`. SQLCipher ships its native library with symbols and AGP reports that it packaged it unstripped.
 
@@ -60,6 +63,7 @@ Several conventions here are the new-style DSL and will look wrong if you patter
 - **Java 17 comes from a toolchain, not from the daemon JDK.** `kotlin { jvmToolchain(17) }` pins the JDK that *compiles* the module, and the foojay resolver in `settings.gradle.kts` auto-provisions Temurin 17 into `~/.gradle/jdks`. The daemon itself still runs JDK 25 (`gradle/gradle-daemon-jvm.properties`), and that decoupling is the point — it is what makes the build emit identical bytecode on a machine with a different JDK installed. Without the toolchain the Kotlin compiler infers its target from the daemon JDK and warns that it is falling back to JVM_24. Verify output with `od -An -tu1 -j6 -N2 <file>.class`; major version 61 is Java 17. `android.kotlinOptions` no longer exists.
 - **Room schemas come from Room's own Gradle plugin** (`androidx.room`, `room { schemaDirectory(...) }`), not from a `ksp` argument. With a single shared directory the debug and release KSP tasks run concurrently and one reads the schema JSON mid-write, failing the build non-deterministically with a `JsonDecodingException` about an unexpected end of input. Schemas land in `app/schemas/`.
 - **R8 is configured via `optimization { enable = false }`** on the release build type — there is no `isMinifyEnabled` and no `proguardFiles`. Keep rules belong in `app/src/main/keepRules/*.keep`; AGP merges every file in that directory automatically. Release builds are currently unminified.
+- **kotlinx-serialization is now a dependency**, added for the export format (`kotlin-serialization` plugin + `kotlinx-serialization-json` 1.11.0). Two things previously believed about it turned out to be false and were verified before adding it: the serialization compiler plugin works fine under AGP 9's built-in Kotlin (unlike `kotlin-android`, which does not), and `navigation-compose` does **not** pin `kotlinx-serialization-core` with `strictly` — 2.10.0 declares a plain `requires "1.7.3"`, so json 1.11.0 resolves as `1.7.3 -> 1.11.0` with no conflict. Confirm with `gradlew app:dependencies --configuration debugRuntimeClasspath` after any navigation bump. Type-safe navigation routes are therefore now possible, though still not used.
 - **All dependencies and versions go through `gradle/libs.versions.toml`.** `app/build.gradle.kts` only references `libs.*` aliases; adding a dependency means adding a catalog entry first. Compose artifacts are catalogued without a `version.ref` — the BOM supplies those.
 - **Repositories are locked to `settings.gradle.kts`** by `RepositoriesMode.FAIL_ON_PROJECT_REPOS`. Declaring a `repositories { }` block in a module build file fails the build.
 - **Gradle's configuration cache is enabled** in `gradle.properties`. Build-script changes must stay configuration-cache-compatible; use `--no-configuration-cache` only to diagnose a failure, not as a permanent fix.
@@ -69,14 +73,16 @@ Several conventions here are the new-style DSL and will look wrong if you patter
 Single Gradle module `:app`, namespace and applicationId both `com.vaultkeeper.app`. MVVM over three layers, with the dependency arrow pointing inward: presentation depends on domain, data depends on domain, and domain depends on neither.
 
 ```
-domain/       model, repository interfaces, use-cases   (zero Android imports — plain JVM testable)
+domain/       model, repository interfaces, use-cases, export/ (VaultExportCodec, DocumentStore
+              — contracts implemented in security/)   (zero Android imports — plain JVM testable)
 data/         local/ (Room entity, DAO, VaultDatabase), repository/ (implements the domain interface)
 presentation/ navigation/, lock/ (LockScreen + LockViewModel, SetPinScreen + SetPinViewModel),
               credential/list/, credential/form/, credential/detail/ (screen + ViewModel each),
-              components/ (PinPad)
+              backup/ (VaultBackupScreen + VaultBackupViewModel), components/ (PinPad)
 security/     KeyProvider, KeystoreManager, EncryptedPayload, VaultPassphraseProvider,
               RootDetectionManager, PinManager, VaultKeyStore, VaultSession, BiometricHelper,
-              PasswordGenerator, SecureClipboard
+              PasswordGenerator, SecureClipboard,
+              export/ (AesGcmVaultExportCodec, ExportDocument, ContentResolverDocumentStore)
 di/           SecurityModule, DatabaseModule, DataModule, DomainModule (Hilt, SingletonComponent)
 ```
 
@@ -88,7 +94,9 @@ security layer, not its owner — the unlock flow injects the same `KeystoreMana
 
 **Hilt.** `VaultKeeperApplication` is `@HiltAndroidApp` (registered in the manifest); `MainActivity` is `@AndroidEntryPoint`, which is what lets `hiltViewModel()` resolve inside its composables. Use-case classes stay free of `@Inject` — `DomainModule` provides them — so they remain plain constructors in tests. Every provider body is real as of Phase 4; the five use-cases stay unscoped because they hold no state.
 
-**Navigation.** One NavHost, `presentation/navigation/VaultKeeperNavHost.kt`, with string routes declared in `VaultRoute`: `set_pin`, `lock`, `list`, `add`, `edit/{id}`, `detail/{id}`. Screens take plain values (`Long?`, lambdas), never `NavBackStackEntry`, so they stay previewable. Type-safe routes would need the kotlinx-serialization plugin, which is not a dependency here.
+**Navigation.** One NavHost, `presentation/navigation/VaultKeeperNavHost.kt`, with string routes declared in `VaultRoute`: `set_pin`, `lock`, `list`, `add`, `edit/{id}`, `detail/{id}`, `backup`. Screens take plain values (`Long?`, lambdas), never `NavBackStackEntry`, so they stay previewable. Type-safe routes are now *possible* — the kotlinx-serialization plugin was added for the export format — but the graph still uses strings, and switching is a deliberate change rather than a free one.
+
+`backup` hangs off `list`, so it is unreachable before an unlock; that is the structural half of the guarantee, and the export flow's own re-authentication is the other half.
 
 **The start destination is chosen in `MainActivity`, not hardcoded in the graph** — `set_pin` when `PinManager.isPinSet()` is false, `lock` otherwise, decided once in `onCreate` before the graph is built. That is the half of "PIN setup appears exactly once" that the graph cannot express; the other half is `popUpTo(SET_PIN) { inclusive = true }` on the way out of it. Both `set_pin → lock` and `lock → list` pop inclusively, so neither the lock screen nor the setup screen is ever left underneath unlocked content where the back gesture could reach it. Keep the graph auditable in that one file: which destinations are reachable before unlock is a security question, not a UX one.
 
@@ -192,6 +200,43 @@ The Keystore master key is non-exportable and device-bound, so it does *not* com
 That migration is unusual in taking a `KeystoreManager`: version 1 stored `password` as plaintext and version 2 stores `encrypted_password`, which is a *data* transformation SQL cannot perform. It reads each row in Kotlin, re-encrypts, and writes it into the new table — all inside the transaction Room wraps `migrate()` in, so it cannot half-apply. SQLite can't portably rename or drop columns, hence the create-copy-drop-rename shape. The one deliberate loss is v1's `notes` column, which v2 has no field for.
 
 `CredentialsMigrationTest` builds a real v1 SQLCipher database and opens it through the **production** Room configuration, so Room's own schema validation catches any drift between the migration's `CREATE TABLE` and `CredentialEntity`. It does not use `androidx.room:room-testing` — `room-migration` needs kotlinx-serialization 1.8.1 to parse the schema JSON while `navigation-compose` pins the core artifact to `strictly 1.7.3`, and `MigrationTestHelper` dies on `AbstractMethodError`. Don't re-add that dependency expecting it to work.
+
+## Encrypted export
+
+The one way data leaves the device, and the one way it comes back. `presentation/backup/` holds the screen and ViewModel, `domain/export/` the contracts (`VaultExportCodec`, `DocumentStore`) and `security/export/` their implementations.
+
+**Everything about this feature follows from one fact: the file leaves the device, and every other protection in the app does not.** Inside the app a 4-digit PIN is defensible because a non-exportable Keystore key binds it to this phone and a persisted five-strike lockout caps guessing. An export file has no device binding, no counter and no hardware gate — an attacker holding it gets unlimited, parallel, offline guesses. So:
+
+- **The KDF is PBKDF2-HMAC-SHA256 at 600,000 iterations**, six times the PIN path's 100,000. The gap is not an inconsistency: the PIN's low cost is affordable *because* device binding already makes offline attack impossible, and here it is not. 600,000 is the OWASP figure and the order Bitwarden and 1Password ship.
+- **The passphrase minimum is 12 characters**, enforced in `ExportVaultUseCase` as well as the UI, and it deliberately is **not** the app PIN. PBKDF2 multiplies the cost of a guess; it cannot manufacture entropy nobody typed.
+- **Argon2id was considered and rejected**, not overlooked. It is the better primitive, but `argon2kt` has been quiet since February 2025 and pulls `androidx.appcompat` into an app that deliberately runs on `FragmentActivity` with a plain Material theme, and Bouncy Castle's pure-Java Argon2 would add a ~9 MB jar to release builds that do not run R8. The KDF parameters live in the file header, so adding an Argon2id variant later is a new `algorithm` value, not a breaking change.
+
+**The file is two lines of text**, not a packed blob:
+
+```
+line 1   {"format":"vaultkeeper.export","version":1,"kdf":{...salt,iterations...},"iv":"..."}
+line 2   base64(AES-256-GCM ciphertext)
+```
+
+The header is plaintext on purpose — it leaks only that this is a VaultKeeper export and how expensive it was to key, exactly as age, PEM and KeePass headers do, and a salt is not a secret. Carrying the parameters *in* the file is what lets the iteration count be raised later without orphaning every backup already written.
+
+**Line 1's raw bytes are the GCM additional authenticated data.** Most of the header is tamper-evident by accident — edit the salt or the iteration count and the derived key is simply wrong — but `format` and `version` feed nothing, so without AAD a file could be relabelled and still decrypt. The header bytes are serialised once and reused for both the line and the AAD; re-serialising for the second use would risk a different key order producing a header that fails its own check. `AesGcmVaultExportCodecTest` pins this by adding a single space to the header and asserting the decrypt fails.
+
+**The passphrase is UTF-8 encoded before it reaches `PBEKeySpec`.** `PBEKeySpec` takes a `char[]` and leaves the char-to-byte conversion to the provider, and providers have historically disagreed — some encode UTF-8, some keep only the low byte of each char, which silently weakens a non-ASCII passphrase and makes the derived key implementation-dependent. Inside the app that is invisible; for a file meant to be reopened on another device, possibly on a different Android version, it is a file that stops opening. `deriveKey` pins the input to explicit UTF-8 bytes, and there is a test with Cyrillic and emoji in the passphrase.
+
+**Export re-authenticates; import does not.** Export is the only action in the app that puts every password into a file, and the only one whose damage survives locking the phone again — an unlocked handset left on a desk is otherwise enough. `exportTo` refuses to act unless the flow actually reached `ExportStage.ChoosingDestination`, so the gate cannot be skipped by reaching the write directly, and a cancelled file picker calls `cancelExport()` to re-arm it. Import only adds rows and reveals nothing, so gating it would be ceremony. The asymmetry follows the damage. Re-auth reuses `PinManager.verifyPin`, so a wrong PIN there is a real GCM tag failure and counts toward the same persisted lockout.
+
+**Import merges; it never replaces.** Every credential in the file is inserted as a new row and nothing existing is touched. "Restore" semantics that wipe first would be the only version of this feature that can destroy data, and would do so exactly when the user is least able to recover — they are importing because they are unsure where their passwords live. Importing twice leaves visible duplicates they can delete; the alternative is a silent permanent loss. Ids are not carried across (a row number is meaningless on the importing device); timestamps are.
+
+**Passwords are re-encrypted with the importing device's Keystore key on the way in**, by the same mapper every other write uses — which is why import goes through `CredentialRepository.addAll` and not the DAO. `addAll` is one `@Insert` of a list, so Room wraps it in a single transaction and an interrupted import leaves the vault untouched rather than half-filled.
+
+**`getAll()` and `addAll()` were added to the DAO and repository, but the schema did not change**, so Room is still at `version = 2` and no new migration was needed.
+
+**Testing is split three ways on purpose.** `AesGcmVaultExportCodecTest` covers the crypto and the format against the real implementation. `VaultBackupViewModelTest` fakes the codec so the re-auth gate, the merge semantics and the failure messages can be tested without paying the KDF cost. `VaultExportRoundTripTest` is the only one that pays it, wiring the real codec through both use-cases — because that seam is where a mistake would not surface at export time but months later on a new phone when the file is the only copy left.
+
+Two test doubles were promoted to top-level classes so the suites cannot drift: `FakeCredentialRepository`, `InMemoryVaultKeyStore` and `FakeBiometricHelper` now sit beside `FakeKeyProvider`.
+
+**The biometric branch of the re-auth gate has no JVM test.** `BiometricPrompt` requires a `FragmentActivity`, which cannot be constructed off a device, and Kotlin's non-null parameter check rejects a stand-in null at the call boundary — so the erased-null trick does not work here. `LockViewModelTest` declines the same path for the same reason. The rule it would assert ("the cipher is the proof, not the callback") is the same line of code as `LockViewModel`'s.
 
 ## Conventions
 

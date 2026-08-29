@@ -66,6 +66,7 @@ import kotlinx.coroutines.delay
 fun CredentialListScreen(
     onAddCredential: () -> Unit,
     onOpenCredential: (Long) -> Unit,
+    onOpenBackup: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: CredentialListViewModel = hiltViewModel(),
 ) {
@@ -171,6 +172,12 @@ fun CredentialListScreen(
                                 )
                             }
                         }
+                    }
+                    IconButton(onClick = onOpenBackup) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_backup),
+                            contentDescription = "Backup and restore",
+                        )
                     }
                 },
             )
