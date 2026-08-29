@@ -15,7 +15,7 @@ What is still open:
 - **Release builds are unminified.** `optimization { enable = false }` on the release build type; R8 has never been exercised, so the keep rules in `app/src/main/keepRules/` are untested.
 - **A 4-digit PIN is the weakest remaining link.** Device binding makes an offline attack impossible and the lockout caps on-device guessing at roughly 17 hours for the whole keyspace, but a 6-digit minimum or an escalating lockout would be the cheap next hardening.
 - **Two pre-existing lint findings.** `AutoboxingStateCreation` at `CredentialListScreen.kt:90` (the `now` tick should be `mutableLongStateOf`) and `DataExtractionRules` on the manifest. The second is arguably a false positive here — the rules XMLs were deleted deliberately when backup was turned off — and would need a suppression rather than a file. Neither is new.
-- **The export path has not been driven on hardware.** Every layer is covered by JVM tests including a real-codec round trip, but the Storage Access Framework half (the two pickers, `ContentResolverDocumentStore`) has no device evidence yet.
+- **Nothing outstanding in the export feature itself.** Both directions are verified on hardware; see "Encrypted export" below.
 
 Git repository on branch `main`; Phase 1 is commit `f3091fe`, Phase 2 is `97d5756`, Phase 3 is `ac0e39e`.
 
@@ -235,6 +235,19 @@ The header is plaintext on purpose — it leaks only that this is a VaultKeeper 
 **Testing is split three ways on purpose.** `AesGcmVaultExportCodecTest` covers the crypto and the format against the real implementation. `VaultBackupViewModelTest` fakes the codec so the re-auth gate, the merge semantics and the failure messages can be tested without paying the KDF cost. `VaultExportRoundTripTest` is the only one that pays it, wiring the real codec through both use-cases — because that seam is where a mistake would not surface at export time but months later on a new phone when the file is the only copy left.
 
 Two test doubles were promoted to top-level classes so the suites cannot drift: `FakeCredentialRepository`, `InMemoryVaultKeyStore` and `FakeBiometricHelper` now sit beside `FakeKeyProvider`.
+
+**Both directions are verified on hardware** (SM-S928B, API 36, 2026-08-30). The run confirmed several things JVM tests cannot reach:
+
+- A short passphrase is rejected with `mCurrentFocus` still on `MainActivity` — the validation really does run *before* the prompt, so no fingerprint is spent on input that was never going to work.
+- The re-auth gate is an in-app Compose dialog (focus stays on `MainActivity`, new window id); only tapping "Use biometric" hands off to `BiometricPromptRoot`. Both halves were exercised.
+- `ACTION_CREATE_DOCUMENT` wrote `vaultkeeper-2026-08-30.vkx` (659 bytes) to Downloads, and the screen reset itself afterwards — banner shown, both fields cleared, button disabled.
+- The file was pulled off the device and decrypted with the real codec against the passphrase typed on the phone: both credentials came back exactly, a null URL survived as null rather than `"null"`, no plaintext leaked anywhere in the file, a wrong passphrase returned `WrongPassphrase`, and adding one space to the header broke the AAD binding as designed.
+- Import was then driven through `OpenDocument` on an emptied vault. A wrong passphrase produced "That passphrase does not open this file", left the vault untouched and **kept the file selected** so the passphrase could be retyped; the correct one reported "Imported 2 credentials" and the rows appeared with their passwords intact, re-encrypted under this device's Keystore key.
+- **Timestamps round-tripped and ids did not**, visible in the UI without any instrumentation: the imported rows read "Updated 17 minutes ago", not "0 minutes ago". That is the `ExportPayload` contract holding end to end.
+
+A caution for anyone repeating this: the picker shows the `.vkx` with a generic icon and no preview, which is the point of `application/octet-stream` — nothing claims or indexes a file full of passwords.
+
+To repeat it, note that **`adb shell ls /sdcard/Download` shows nothing** under scoped storage — the file is only visible through MediaStore (`content query --uri content://media/external/downloads`), and `adb pull` of an absolute device path needs `MSYS_NO_PATHCONV=1` in Git Bash or the path gets rewritten to `C:/Program Files/Git/...`.
 
 **The biometric branch of the re-auth gate has no JVM test.** `BiometricPrompt` requires a `FragmentActivity`, which cannot be constructed off a device, and Kotlin's non-null parameter check rejects a stand-in null at the call boundary — so the erased-null trick does not work here. `LockViewModelTest` declines the same path for the same reason. The rule it would assert ("the cipher is the proof, not the callback") is the same line of code as `LockViewModel`'s.
 
