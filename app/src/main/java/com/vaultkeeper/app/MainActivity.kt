@@ -14,6 +14,7 @@ import com.vaultkeeper.app.presentation.navigation.VaultKeeperNavHost
 import com.vaultkeeper.app.presentation.navigation.VaultRoute
 import com.vaultkeeper.app.security.PinManager
 import com.vaultkeeper.app.security.RootDetectionManager
+import com.vaultkeeper.app.security.SecureClipboard
 import com.vaultkeeper.app.security.RootStatus
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -40,6 +41,19 @@ class MainActivity : FragmentActivity() {
 
     @Inject
     lateinit var pinManager: PinManager
+
+    @Inject
+    lateinit var secureClipboard: SecureClipboard
+
+    /**
+     * Finishes a clipboard wipe whose 30-second deadline expired while the app was in the
+     * background. Android only permits clipboard access to the focused app, so this is the first
+     * moment such a wipe can succeed -- and this being the only activity makes it app-wide.
+     */
+    override fun onResume() {
+        super.onResume()
+        secureClipboard.retryPendingWipe()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

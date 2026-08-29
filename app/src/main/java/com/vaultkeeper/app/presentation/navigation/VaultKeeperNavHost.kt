@@ -7,9 +7,9 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
-import com.vaultkeeper.app.presentation.credential.CredentialDetailScreen
-import com.vaultkeeper.app.presentation.credential.CredentialFormScreen
-import com.vaultkeeper.app.presentation.credential.CredentialListScreen
+import com.vaultkeeper.app.presentation.credential.detail.CredentialDetailScreen
+import com.vaultkeeper.app.presentation.credential.form.CredentialFormScreen
+import com.vaultkeeper.app.presentation.credential.list.CredentialListScreen
 import com.vaultkeeper.app.presentation.lock.LockScreen
 import com.vaultkeeper.app.presentation.lock.SetPinScreen
 
@@ -60,22 +60,35 @@ fun VaultKeeperNavHost(
             )
         }
         composable(VaultRoute.LIST) {
-            CredentialListScreen()
+            CredentialListScreen(
+                onAddCredential = { navController.navigate(VaultRoute.ADD) },
+                onOpenCredential = { id -> navController.navigate(VaultRoute.detail(id)) },
+            )
         }
         composable(VaultRoute.ADD) {
-            CredentialFormScreen(credentialId = null)
+            CredentialFormScreen(
+                credentialId = null,
+                onDone = { navController.popBackStack() },
+            )
         }
         composable(
             route = VaultRoute.EDIT,
             arguments = listOf(navArgument(VaultRoute.ARG_ID) { type = NavType.LongType }),
         ) { backStackEntry ->
-            CredentialFormScreen(credentialId = backStackEntry.arguments?.getLong(VaultRoute.ARG_ID))
+            CredentialFormScreen(
+                credentialId = backStackEntry.arguments?.getLong(VaultRoute.ARG_ID),
+                onDone = { navController.popBackStack() },
+            )
         }
         composable(
             route = VaultRoute.DETAIL,
             arguments = listOf(navArgument(VaultRoute.ARG_ID) { type = NavType.LongType }),
         ) { backStackEntry ->
-            CredentialDetailScreen(credentialId = backStackEntry.arguments?.getLong(VaultRoute.ARG_ID))
+            CredentialDetailScreen(
+                credentialId = backStackEntry.arguments?.getLong(VaultRoute.ARG_ID),
+                onBack = { navController.popBackStack() },
+                onEdit = { id -> navController.navigate(VaultRoute.edit(id)) },
+            )
         }
     }
 }

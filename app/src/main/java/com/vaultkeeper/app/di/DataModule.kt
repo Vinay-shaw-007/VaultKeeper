@@ -3,6 +3,7 @@ package com.vaultkeeper.app.di
 import com.vaultkeeper.app.data.local.CredentialDao
 import com.vaultkeeper.app.data.repository.CredentialRepositoryImpl
 import com.vaultkeeper.app.domain.repository.CredentialRepository
+import com.vaultkeeper.app.security.KeystoreManager
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -20,6 +21,8 @@ object DataModule {
 
     @Provides
     @Singleton
-    fun provideCredentialRepository(dao: CredentialDao): CredentialRepository =
-        CredentialRepositoryImpl(dao)
+    fun provideCredentialRepository(
+        dao: CredentialDao,
+        keystore: KeystoreManager,
+    ): CredentialRepository = CredentialRepositoryImpl(dao, keystore)
 }

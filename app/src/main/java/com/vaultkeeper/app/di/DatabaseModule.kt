@@ -37,6 +37,11 @@ object DatabaseModule {
 
         return Room.databaseBuilder(context, VaultDatabase::class.java, VaultDatabase.FILE_NAME)
             .openHelperFactory(factory)
+            // Pre-release only. There has never been a shipped version 1 database holding real
+            // data, so dropping and recreating on a schema change is cheaper than writing a
+            // Migration nobody will ever run. This must become a real Migration before any
+            // release build -- at that point a destructive fallback silently deletes user vaults.
+            .fallbackToDestructiveMigration(dropAllTables = true)
             .build()
     }
 

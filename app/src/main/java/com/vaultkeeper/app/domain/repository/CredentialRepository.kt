@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.Flow
 interface CredentialRepository {
     fun observeAll(): Flow<List<Credential>>
     fun search(query: String): Flow<List<Credential>>
+    fun observeById(id: Long): Flow<Credential?>
     suspend fun getById(id: Long): Credential?
     suspend fun add(credential: Credential): Long
     suspend fun update(credential: Credential)

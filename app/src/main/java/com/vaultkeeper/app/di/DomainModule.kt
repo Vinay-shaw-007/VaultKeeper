@@ -3,8 +3,9 @@ package com.vaultkeeper.app.di
 import com.vaultkeeper.app.domain.repository.CredentialRepository
 import com.vaultkeeper.app.domain.usecase.AddCredentialUseCase
 import com.vaultkeeper.app.domain.usecase.DeleteCredentialUseCase
-import com.vaultkeeper.app.domain.usecase.EditCredentialUseCase
+import com.vaultkeeper.app.domain.usecase.GetCredentialsUseCase
 import com.vaultkeeper.app.domain.usecase.SearchCredentialsUseCase
+import com.vaultkeeper.app.domain.usecase.UpdateCredentialUseCase
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -20,18 +21,22 @@ import dagger.hilt.components.SingletonComponent
 object DomainModule {
 
     @Provides
-    fun provideAddCredentialUseCase(repository: CredentialRepository): AddCredentialUseCase =
-        TODO("Phase 2: AddCredentialUseCase(repository)")
+    fun provideGetCredentialsUseCase(repository: CredentialRepository): GetCredentialsUseCase =
+        GetCredentialsUseCase(repository)
 
     @Provides
-    fun provideEditCredentialUseCase(repository: CredentialRepository): EditCredentialUseCase =
-        TODO("Phase 2: EditCredentialUseCase(repository)")
+    fun provideAddCredentialUseCase(repository: CredentialRepository): AddCredentialUseCase =
+        AddCredentialUseCase(repository)
+
+    @Provides
+    fun provideUpdateCredentialUseCase(repository: CredentialRepository): UpdateCredentialUseCase =
+        UpdateCredentialUseCase(repository)
 
     @Provides
     fun provideDeleteCredentialUseCase(repository: CredentialRepository): DeleteCredentialUseCase =
-        TODO("Phase 2: DeleteCredentialUseCase(repository)")
+        DeleteCredentialUseCase(repository)
 
     @Provides
     fun provideSearchCredentialsUseCase(repository: CredentialRepository): SearchCredentialsUseCase =
-        TODO("Phase 2: SearchCredentialsUseCase(repository)")
+        SearchCredentialsUseCase(repository)
 }

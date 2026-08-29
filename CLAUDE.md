@@ -4,15 +4,19 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-VaultKeeper is a password manager at the end of **Phase 3 (app lock)**.
+VaultKeeper is a password manager at the end of **Phase 4 (credential CRUD)** — the last planned phase. The app is feature-complete end to end: unlock, then add / view / edit / delete credentials with live search, four sort orders, and secure clipboard handling.
 
-What is real: the package layout and Hilt graph; the Room entity/DAO/database, opened through SQLCipher with a Keystore-wrapped passphrase; AES-256-GCM encrypt/decrypt against a hardware-backed key; root detection gating `MainActivity`; and a working app lock — PBKDF2 PIN, `BIOMETRIC_STRONG` prompt, and a persisted five-strike lockout — in front of the credential list.
+What is real: the package layout and Hilt graph; the Room entity/DAO/database opened through SQLCipher with a Keystore-wrapped passphrase; AES-256-GCM per-field password encryption on top of that; root detection gating `MainActivity`; the app lock (PBKDF2 PIN, `BIOMETRIC_STRONG` prompt, persisted five-strike lockout); and the full credential UI backed by a reactive `combine()` pipeline.
 
-What is not: the four credential screens still render `PlaceholderScreen`, and `DomainModule`'s four use-case providers are `TODO()`. **Nothing in the running app opens the database** — Hilt providers are lazy and no screen consumes a repository, so the vault file is created by instrumented tests rather than by normal use until the credential phase wires it up. Unlocking therefore proves identity but does not yet gate any decryption; see the `TODO(Phase 4)` in `KeyProvider`.
+What is still open, and deliberately so:
 
-Grep `TODO(Phase` to find the open work; the phase number in each marker says when it is due.
+- **The vault key is not yet bound to the unlock.** `KeyProvider` carries a `TODO(Phase 4)` for `setUserAuthenticationRequired`; unlocking proves identity but does not gate decryption, so a `CryptoObject`-bound key is the natural next step.
+- **Release builds are unminified and the schema fallback is destructive.** `fallbackToDestructiveMigration` is correct pre-release and becomes data loss the day real users exist — see the Room note below.
+- There is one instrumented-test-only concern left: `VaultDatabaseEncryptionTest` still exercises the DB directly.
 
-Git repository on branch `main`; Phase 1 is commit `f3091fe`, Phase 2 is `97d5756`.
+Grep `TODO(Phase` to find the open work.
+
+Git repository on branch `main`; Phase 1 is commit `f3091fe`, Phase 2 is `97d5756`, Phase 3 is `ac0e39e`.
 
 ## Commands
 
@@ -66,9 +70,11 @@ Single Gradle module `:app`, namespace and applicationId both `com.vaultkeeper.a
 domain/       model, repository interfaces, use-cases   (zero Android imports — plain JVM testable)
 data/         local/ (Room entity, DAO, VaultDatabase), repository/ (implements the domain interface)
 presentation/ navigation/, lock/ (LockScreen + LockViewModel, SetPinScreen + SetPinViewModel),
-              credential/, components/ (PlaceholderScreen, PinPad)
+              credential/list/, credential/form/, credential/detail/ (screen + ViewModel each),
+              components/ (PinPad)
 security/     KeyProvider, KeystoreManager, EncryptedPayload, VaultPassphraseProvider,
-              RootDetectionManager, PinManager, PinStore, BiometricHelper
+              RootDetectionManager, PinManager, PinStore, BiometricHelper,
+              PasswordGenerator, SecureClipboard
 di/           SecurityModule, DatabaseModule, DataModule, DomainModule (Hilt, SingletonComponent)
 ```
 
@@ -78,7 +84,7 @@ security layer, not its owner — the unlock flow injects the same `KeystoreMana
 
 **The repository interface lives in `domain`, its implementation in `data`.** That inversion is the point of the layout: use-cases compile and test with no Room or SQLCipher on the classpath, and `CredentialRepositoryImpl` is the single seam where a storage change stops propagating. Domain models and Room entities are separate types with mappers in `CredentialRepositoryImpl` — do not "simplify" by annotating the domain model with `@Entity`.
 
-**Hilt.** `VaultKeeperApplication` is `@HiltAndroidApp` (registered in the manifest); `MainActivity` is `@AndroidEntryPoint`, which is what lets `hiltViewModel()` resolve inside its composables. Use-case classes stay free of `@Inject` — `DomainModule` provides them — so they remain plain constructors in tests. `DomainModule`'s bodies are still `TODO()`; that is safe because Hilt providers are lazy and nothing injects a use-case yet.
+**Hilt.** `VaultKeeperApplication` is `@HiltAndroidApp` (registered in the manifest); `MainActivity` is `@AndroidEntryPoint`, which is what lets `hiltViewModel()` resolve inside its composables. Use-case classes stay free of `@Inject` — `DomainModule` provides them — so they remain plain constructors in tests. Every provider body is real as of Phase 4; the five use-cases stay unscoped because they hold no state.
 
 **Navigation.** One NavHost, `presentation/navigation/VaultKeeperNavHost.kt`, with string routes declared in `VaultRoute`: `set_pin`, `lock`, `list`, `add`, `edit/{id}`, `detail/{id}`. Screens take plain values (`Long?`, lambdas), never `NavBackStackEntry`, so they stay previewable. Type-safe routes would need the kotlinx-serialization plugin, which is not a dependency here.
 
@@ -121,7 +127,38 @@ Only the classic `BiometricPrompt(FragmentActivity, Executor, AuthenticationCall
 
 **Raw PINs never reach a ViewModel field.** Entered digits live in the screen's `remember` state and are passed as call arguments only. Note `remember`, *not* `rememberSaveable` — saved instance state is written to disk by the framework, so a saveable PIN would be a plaintext PIN on disk.
 
-**Backups are on** (`allowBackup="true"`) with the template's placeholder `res/xml/backup_rules.xml` and `data_extraction_rules.xml`, which exclude nothing. The app now persists an encrypted vault *and* the wrapped PIN record — both are useless without the device-bound Keystore key, so a restored backup fails closed rather than leaking. These rules should still be narrowed before any release build.
+**Backups are off** (`allowBackup="false"`; the two placeholder rules XMLs were deleted). This is not a style choice — it fixes a fault observed on a real device. With backup on, Android uploaded `databases/vaultkeeper.db` **and** `shared_prefs/vault_keys.xml` (the wrapped SQLCipher passphrase) to Google's cloud, then auto-restored both on the next install:
+
+```
+BackupManagerService: restoreAtInstall pkg=com.vaultkeeper.app restoreSet=3ef4f305a6947fbd
+[GmsBackupTransport] Got full restore package: com.vaultkeeper.app
+```
+
+The Keystore master key is non-exportable and device-bound, so it does *not* come back — leaving a vault whose passphrase can never be unwrapped, plus a copy of the encrypted vault sitting in a cloud backup. Every byte this app stores is vault data, so there is nothing left worth backing up.
+
+**`VaultPassphraseProvider` recovers rather than crashing** when the wrapped passphrase cannot be unwrapped (restored blob, cleared app data, rotated key): it deletes the orphaned database and re-keys. Without it the first database open after a restore dies on `AEADBadTagException` every launch — a permanent crash loop, which is precisely what that device was primed to do before this was added.
+
+## Credential UI
+
+**Passwords are encrypted per field, in the repository.** `CredentialEntity.encryptedPassword` holds a base64 `EncryptedPayload`; `CredentialRepositoryImpl` is the only place that encrypts or decrypts, via the mappers in `data/repository/CredentialMappers.kt`. SQLCipher already encrypts the whole file, so this second layer buys one specific thing: the password stays sealed even while the vault is open and the rest of the row is readable. Two consequences to respect — the column is never searchable (its ciphertext changes on every write, because the Keystore key mints a fresh IV), and the mappers live in `data`, not `domain/model`, because they reference a Room type and domain must not depend on data.
+
+**Do not encrypt in a ViewModel.** The DAO would happily accept a plaintext `String` with no compiler error, so every screen that writes would have to remember; one that forgets writes a readable password into the column. One class owning the boundary is what makes that unrepresentable.
+
+**The list is one `combine()` of three flows** — the search query (through `flatMapLatest`, so a keystroke cancels the previous query and filtering happens in SQL), the sort order, and the pending deletion. There is no `refresh()` anywhere in the app; a write to the vault redraws the list because Room re-emits. `CredentialDetailViewModel` observes its single row the same way, which is what fixed a stale-detail-screen bug after editing.
+
+**Undo deletes nothing.** Swiping hides the row for four seconds via `pendingDeletion` and only then calls the use-case, so undo restores a row that was never removed and cannot fail. If the screen dies inside the window the delete is abandoned — the deliberate direction to fail for a vault.
+
+**Clipboard handling is shaped entirely by platform limits**, all in `SecureClipboard`:
+
+- Since Android 10 (this minSdk), `getPrimaryClip()` returns null unless the app has window focus, and on Android 12+ it raises a "pasted from your clipboard" toast. So the clip is identified by its `ClipDescription` **label** — metadata only, no toast, and the password is never read back.
+- `EXTRA_IS_SENSITIVE` (API 33+, gated) keeps it out of Android 13's clipboard preview.
+- **The 30-second wipe is application-scoped, not screen-scoped.** It lived in the detail ViewModel first, and pressing back cancelled `viewModelScope` — verified on device: the password still pasted 50 seconds later. `MainActivity.onResume` calls `retryPendingWipe()` for deadlines that expire while the app is backgrounded, since clearing also needs focus.
+
+**Icons are hand-authored vector drawables in `res/drawable/ic_*.xml`.** `androidx.compose.material:material-icons-core` / `-extended` are discontinued — they stopped at **1.7.8 (Feb 2025)** while Compose here is 1.12.0, and Google's guidance is now to ship only the Material Symbols you use. There is deliberately no icons dependency; add new icons as vector XML.
+
+**Time-dependent text needs a ticking clock.** "Updated 3 minutes ago" is derived from `System.currentTimeMillis()`, but a row only recomposes when its inputs change — and a stored credential does not change as time passes. Reading the clock inside the row froze each label at first composition, which on device produced a list where a newer entry claimed to be older than an older one. `CredentialListScreen` hoists `now` into state and ticks it every 30s, passing it down as an explicit input.
+
+**Room is at `version = 2` with `fallbackToDestructiveMigration(dropAllTables = true)`.** Correct while pre-release — version 1 never shipped and held no real data — and it silently deletes user vaults the moment it does. Replace it with a real `Migration` before any release build. Note the non-deprecated overload takes the boolean.
 
 ## Conventions
 

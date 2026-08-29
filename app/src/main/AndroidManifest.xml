@@ -2,11 +2,20 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!--
+        allowBackup="false" is a security requirement here, not a template default.
+
+        With backup on, Android uploaded databases/vaultkeeper.db AND shared_prefs/vault_keys.xml
+        (the Keystore-wrapped SQLCipher passphrase) to Google's cloud, then auto-restored both on
+        the next install. The master key itself is non-exportable and device-bound, so it does not
+        come back. That leaves a vault file whose passphrase can never be unwrapped again, plus a
+        copy of the encrypted vault sitting in a cloud backup. Every byte this app stores is vault
+        data, so there is nothing left worth backing up; turning the whole mechanism off removes
+        the failure mode rather than trying to enumerate files to exclude.
+    -->
     <application
         android:name=".VaultKeeperApplication"
-        android:allowBackup="true"
-        android:dataExtractionRules="@xml/data_extraction_rules"
-        android:fullBackupContent="@xml/backup_rules"
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"

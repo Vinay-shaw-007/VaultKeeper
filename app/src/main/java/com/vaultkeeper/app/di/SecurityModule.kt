@@ -6,9 +6,11 @@ import com.vaultkeeper.app.security.AndroidKeystoreKeyProvider
 import com.vaultkeeper.app.security.BiometricHelper
 import com.vaultkeeper.app.security.KeyProvider
 import com.vaultkeeper.app.security.KeystoreManager
+import com.vaultkeeper.app.security.PasswordGenerator
 import com.vaultkeeper.app.security.PinManager
 import com.vaultkeeper.app.security.PinStore
 import com.vaultkeeper.app.security.RootDetectionManager
+import com.vaultkeeper.app.security.SecureClipboard
 import com.vaultkeeper.app.security.SharedPreferencesPinStore
 import com.vaultkeeper.app.security.VaultPassphraseProvider
 import dagger.Module
@@ -63,6 +65,15 @@ object SecurityModule {
     @Singleton
     fun provideBiometricHelper(@ApplicationContext context: Context): BiometricHelper =
         AndroidBiometricHelper(context)
+
+    @Provides
+    @Singleton
+    fun providePasswordGenerator(): PasswordGenerator = PasswordGenerator()
+
+    @Provides
+    @Singleton
+    fun provideSecureClipboard(@ApplicationContext context: Context): SecureClipboard =
+        SecureClipboard(context)
 
     @Provides
     @Singleton

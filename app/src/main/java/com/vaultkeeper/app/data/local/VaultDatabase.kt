@@ -11,7 +11,7 @@ import androidx.room.RoomDatabase
 // migration reviewable in a diff instead of guesswork.
 @Database(
     entities = [CredentialEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class VaultDatabase : RoomDatabase() {

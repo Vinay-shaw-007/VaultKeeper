@@ -1,0 +1,382 @@
+package com.vaultkeeper.app.presentation.credential.list
+
+import android.text.format.DateUtils
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.vaultkeeper.app.R
+import com.vaultkeeper.app.domain.model.Credential
+import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
+import androidx.compose.ui.tooling.preview.Preview
+import kotlinx.coroutines.delay
+
+// LEARN: The vault's front door once unlocked. Everything it renders comes from one StateFlow the
+// ViewModel derives with combine(), so this file contains no refresh logic at all -- adding,
+// editing or deleting anywhere in the app redraws this list as a side effect of the database
+// changing. The only state kept locally is which row is currently revealed, because that is pure
+// view state that should not survive the screen and must never reach a ViewModel field.
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CredentialListScreen(
+    onAddCredential: () -> Unit,
+    onOpenCredential: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: CredentialListViewModel = hiltViewModel(),
+) {
+    val credentials by viewModel.credentials.collectAsStateWithLifecycle()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val sortOrder by viewModel.sortOrder.collectAsStateWithLifecycle()
+    val pendingDeletion by viewModel.pendingDeletion.collectAsStateWithLifecycle()
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    var searching by remember { mutableStateOf(false) }
+    var sortMenuOpen by remember { mutableStateOf(false) }
+
+    // One row at a time may be revealed, and only for as long as the timer below allows.
+    var revealedId by remember { mutableStateOf<Long?>(null) }
+
+    // LEARN: "Updated 3 minutes ago" is derived from the current time, but a Compose row only
+    // recomposes when its inputs change -- and a stored credential does not change just because
+    // time passed. Reading the clock inside the row therefore froze each label at whatever
+    // "now" happened to be when that row first composed, which showed up on device as a list
+    // where a newer entry claimed to be older than an older one. Hoisting the clock into state
+    // and passing it down makes time an explicit input, so every row re-renders when it ticks.
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(RELATIVE_TIME_TICK_MILLIS)
+            now = System.currentTimeMillis()
+        }
+    }
+
+    // LEARN: The auto-hide. LaunchedEffect is keyed on the revealed id, so the coroutine is
+    // cancelled and restarted whenever a different row is revealed -- revealing B while A is
+    // showing gives B a fresh 10 seconds instead of inheriting the remainder of A's. Leaving the
+    // screen cancels it too, which is why the reveal cannot outlive the composable.
+    LaunchedEffect(revealedId) {
+        if (revealedId != null) {
+            delay(REVEAL_DURATION_MILLIS)
+            revealedId = null
+        }
+    }
+
+    LaunchedEffect(pendingDeletion) {
+        val credential = pendingDeletion ?: return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(
+            message = "Deleted ${credential.displayName}",
+            actionLabel = "Undo",
+            // Short is ~4s, matching the ViewModel's undo window; the commit is driven by the
+            // ViewModel's own timer, never by this snackbar, so the two cannot disagree.
+            duration = SnackbarDuration.Short,
+        )
+        if (result == SnackbarResult.ActionPerformed) viewModel.undoDelete()
+    }
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    if (searching) {
+                        SearchField(
+                            query = searchQuery,
+                            onQueryChange = viewModel::onSearchQueryChange,
+                        )
+                    } else {
+                        Text("Vault")
+                    }
+                },
+                actions = {
+                    IconButton(
+                        onClick = {
+                            if (searching) viewModel.onSearchQueryChange("")
+                            searching = !searching
+                        },
+                    ) {
+                        Icon(
+                            painter = painterResource(
+                                if (searching) R.drawable.ic_close else R.drawable.ic_search,
+                            ),
+                            contentDescription = if (searching) "Close search" else "Search",
+                        )
+                    }
+                    Box {
+                        IconButton(onClick = { sortMenuOpen = true }) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_sort),
+                                contentDescription = "Sort",
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = sortMenuOpen,
+                            onDismissRequest = { sortMenuOpen = false },
+                        ) {
+                            SortOrder.entries.forEach { order ->
+                                DropdownMenuItem(
+                                    text = { Text(order.label) },
+                                    onClick = {
+                                        viewModel.onSortOrderChange(order)
+                                        sortMenuOpen = false
+                                    },
+                                    trailingIcon = {
+                                        if (order == sortOrder) Text("✓")
+                                    },
+                                )
+                            }
+                        }
+                    }
+                },
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(onClick = onAddCredential) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_add),
+                    contentDescription = "Add credential",
+                )
+            }
+        },
+    ) { innerPadding ->
+        if (credentials.isEmpty()) {
+            EmptyState(searching = searchQuery.isNotBlank(), modifier = Modifier.padding(innerPadding))
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(
+                    top = innerPadding.calculateTopPadding() + 8.dp,
+                    bottom = innerPadding.calculateBottomPadding() + 88.dp,
+                    start = 16.dp,
+                    end = 16.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(credentials, key = { it.id }) { credential ->
+                    SwipeableCredentialRow(
+                        credential = credential,
+                        now = now,
+                        revealed = revealedId == credential.id,
+                        onToggleReveal = {
+                            revealedId = if (revealedId == credential.id) null else credential.id
+                        },
+                        onOpen = { onOpenCredential(credential.id) },
+                        onDelete = { viewModel.requestDelete(credential) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+) {
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+
+    TextField(
+        value = query,
+        onValueChange = onQueryChange,
+        singleLine = true,
+        placeholder = { Text("Search") },
+        modifier = Modifier
+            .fillMaxWidth()
+            .focusRequester(focusRequester),
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+            unfocusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+        ),
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeableCredentialRow(
+    credential: Credential,
+    now: Long,
+    revealed: Boolean,
+    onToggleReveal: () -> Unit,
+    onOpen: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    // onDismiss rather than the deprecated confirmValueChange veto: material3 1.4.0 removed the
+    // "reject the state change" hook in favour of just being told it happened. That works cleanly
+    // here because the row is keyed by id and the ViewModel filters it out for the undo window, so
+    // the dismissed composable leaves composition immediately -- and an undo brings back a freshly
+    // remembered state rather than a stale half-swiped one.
+    val dismissState = rememberSwipeToDismissBoxState()
+
+    SwipeToDismissBox(
+        state = dismissState,
+        onDismiss = { value -> if (value == SwipeToDismissBoxValue.EndToStart) onDelete() },
+        enableDismissFromStartToEnd = false,
+        backgroundContent = {
+            // Clipped to the card's own shape: an unclipped rectangle leaves red triangles poking
+            // out at each rounded corner of the card resting on top of it, on every row, at rest.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CardDefaults.shape)
+                    .background(MaterialTheme.colorScheme.errorContainer)
+                    .padding(horizontal = 20.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_delete),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                )
+            }
+        },
+    ) {
+        CredentialCard(
+            credential = credential,
+            now = now,
+            revealed = revealed,
+            onToggleReveal = onToggleReveal,
+            onOpen = onOpen,
+        )
+    }
+}
+
+@Composable
+private fun CredentialCard(
+    credential: Credential,
+    now: Long,
+    revealed: Boolean,
+    onToggleReveal: () -> Unit,
+    onOpen: () -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = credential.displayName,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = credential.username,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = relativeUpdatedAt(credential.updatedAtEpochMillis, now),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    // A fixed-width mask rather than the real length: showing eight dots for an
+                    // eight-character password leaks its length to anyone glancing at the screen.
+                    text = if (revealed) credential.password else "••••••••••",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            IconButton(onClick = onToggleReveal) {
+                Icon(
+                    painter = painterResource(
+                        if (revealed) R.drawable.ic_visibility_off else R.drawable.ic_visibility,
+                    ),
+                    contentDescription = if (revealed) "Hide password" else "Reveal password",
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyState(searching: Boolean, modifier: Modifier = Modifier) {
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text(
+            text = if (searching) "No matches" else "No credentials yet.\nTap + to add one.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/**
+ * "Updated 3 days ago", via the platform formatter so it is localised and pluralised for free.
+ *
+ * MINUTE_IN_MILLIS as the minimum resolution means anything under a minute reads "0 minutes ago"
+ * rather than counting seconds, which would re-render constantly for no useful information.
+ */
+private fun relativeUpdatedAt(epochMillis: Long, now: Long): String = "Updated " + DateUtils
+    .getRelativeTimeSpanString(epochMillis, now, DateUtils.MINUTE_IN_MILLIS)
+
+private const val REVEAL_DURATION_MILLIS = 10_000L
+
+/** Coarse enough that it costs nothing, fine enough that "N minutes ago" is never far wrong. */
+private const val RELATIVE_TIME_TICK_MILLIS = 30_000L
+
+@Preview(showBackground = true)
+@Composable
+private fun CredentialCardPreview() {
+    VaultKeeperTheme {
+        CredentialCard(
+            now = System.currentTimeMillis(),
+            credential = Credential(
+                id = 1,
+                siteName = "GitHub",
+                siteUrl = "https://github.com",
+                username = "vinay@example.com",
+                password = "s3cr3t-p4ssw0rd",
+                updatedAtEpochMillis = System.currentTimeMillis() - 3 * DateUtils.DAY_IN_MILLIS,
+            ),
+            revealed = false,
+            onToggleReveal = {},
+            onOpen = {},
+        )
+    }
+}
