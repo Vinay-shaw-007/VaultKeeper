@@ -1,23 +1,29 @@
 package com.vaultkeeper.app.di
 
 import android.content.Context
+import com.vaultkeeper.app.security.AndroidBiometricHelper
 import com.vaultkeeper.app.security.AndroidKeystoreKeyProvider
+import com.vaultkeeper.app.security.BiometricHelper
 import com.vaultkeeper.app.security.KeyProvider
 import com.vaultkeeper.app.security.KeystoreManager
+import com.vaultkeeper.app.security.PinManager
+import com.vaultkeeper.app.security.PinStore
 import com.vaultkeeper.app.security.RootDetectionManager
+import com.vaultkeeper.app.security.SharedPreferencesPinStore
 import com.vaultkeeper.app.security.VaultPassphraseProvider
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.Dispatchers
 import javax.inject.Singleton
 
 // LEARN: The security primitives are bound here rather than in DatabaseModule so the database is
-// merely one consumer of them -- Phase 3 will inject the same KeystoreManager into the unlock flow
-// without dragging Room along. KeyProvider is provided as the interface, which is what lets an
-// instrumented test swap in a different alias, or a future test swap in an in-memory key, without
-// touching production code.
+// merely one consumer of them -- the unlock flow injects the same KeystoreManager without dragging
+// Room along. KeyProvider, PinStore and BiometricHelper are all provided as interfaces, which is
+// what lets a test swap in an in-memory key, an in-memory store, or a scripted biometric outcome
+// without touching production code.
 @Module
 @InstallIn(SingletonComponent::class)
 object SecurityModule {
@@ -37,6 +43,26 @@ object SecurityModule {
         @ApplicationContext context: Context,
         keystoreManager: KeystoreManager,
     ): VaultPassphraseProvider = VaultPassphraseProvider(context, keystoreManager)
+
+    @Provides
+    @Singleton
+    fun providePinStore(@ApplicationContext context: Context): PinStore =
+        SharedPreferencesPinStore(context)
+
+    // The dispatcher is passed in rather than referenced inside PinManager so the PBKDF2 work can
+    // be moved onto a test scheduler, which is what makes LockViewModel's lockout deterministic
+    // under virtual time instead of racing a real background thread.
+    @Provides
+    @Singleton
+    fun providePinManager(
+        pinStore: PinStore,
+        keystoreManager: KeystoreManager,
+    ): PinManager = PinManager(pinStore, keystoreManager, Dispatchers.Default)
+
+    @Provides
+    @Singleton
+    fun provideBiometricHelper(@ApplicationContext context: Context): BiometricHelper =
+        AndroidBiometricHelper(context)
 
     @Provides
     @Singleton

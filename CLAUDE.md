@@ -4,15 +4,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-VaultKeeper is a password manager at the end of **Phase 2 (security layer)**.
+VaultKeeper is a password manager at the end of **Phase 3 (app lock)**.
 
-What is real: the package layout and Hilt graph; the Room entity/DAO/database, now opened through SQLCipher with a Keystore-wrapped passphrase; AES-256-GCM encrypt/decrypt against a hardware-backed key; root detection gating `MainActivity`; and the NavHost with five placeholder screens.
+What is real: the package layout and Hilt graph; the Room entity/DAO/database, opened through SQLCipher with a Keystore-wrapped passphrase; AES-256-GCM encrypt/decrypt against a hardware-backed key; root detection gating `MainActivity`; and a working app lock — PBKDF2 PIN, `BIOMETRIC_STRONG` prompt, and a persisted five-strike lockout — in front of the credential list.
 
-What is not: every screen still renders `PlaceholderScreen`, `DomainModule`'s four use-case providers are `TODO()`, and `BiometricAuthenticator` is a stub. There are no ViewModels yet, and **nothing in the running app opens the database** — Hilt providers are lazy and no screen consumes a repository, so the vault file is created by instrumented tests rather than by normal use until the UI phase wires it up.
+What is not: the four credential screens still render `PlaceholderScreen`, and `DomainModule`'s four use-case providers are `TODO()`. **Nothing in the running app opens the database** — Hilt providers are lazy and no screen consumes a repository, so the vault file is created by instrumented tests rather than by normal use until the credential phase wires it up. Unlocking therefore proves identity but does not yet gate any decryption; see the `TODO(Phase 4)` in `KeyProvider`.
 
 Grep `TODO(Phase` to find the open work; the phase number in each marker says when it is due.
 
-Git repository on branch `main`; Phase 1 is commit `f3091fe`.
+Git repository on branch `main`; Phase 1 is commit `f3091fe`, Phase 2 is `97d5756`.
 
 ## Commands
 
@@ -65,23 +65,28 @@ Single Gradle module `:app`, namespace and applicationId both `com.vaultkeeper.a
 ```
 domain/       model, repository interfaces, use-cases   (zero Android imports — plain JVM testable)
 data/         local/ (Room entity, DAO, VaultDatabase), repository/ (implements the domain interface)
-presentation/ navigation/, lock/, credential/, components/
+presentation/ navigation/, lock/ (LockScreen + LockViewModel, SetPinScreen + SetPinViewModel),
+              credential/, components/ (PlaceholderScreen, PinPad)
 security/     KeyProvider, KeystoreManager, EncryptedPayload, VaultPassphraseProvider,
-              RootDetectionManager, BiometricAuthenticator (stub)
+              RootDetectionManager, PinManager, PinStore, BiometricHelper
 di/           SecurityModule, DatabaseModule, DataModule, DomainModule (Hilt, SingletonComponent)
 ```
 
 The DI split is deliberate: `SecurityModule` owns the Keystore primitives, `DatabaseModule` owns Room and
 SQLCipher, and `DataModule` is left holding only the repository binding. The database is one consumer of the
-security layer, not its owner — Phase 3's unlock flow injects the same `KeystoreManager` without pulling Room in.
+security layer, not its owner — the unlock flow injects the same `KeystoreManager` without pulling Room in.
 
 **The repository interface lives in `domain`, its implementation in `data`.** That inversion is the point of the layout: use-cases compile and test with no Room or SQLCipher on the classpath, and `CredentialRepositoryImpl` is the single seam where a storage change stops propagating. Domain models and Room entities are separate types with mappers in `CredentialRepositoryImpl` — do not "simplify" by annotating the domain model with `@Entity`.
 
-**Hilt.** `VaultKeeperApplication` is `@HiltAndroidApp` (registered in the manifest); `MainActivity` is `@AndroidEntryPoint`, which is what lets `hiltViewModel()` resolve inside its composables. Use-case classes stay free of `@Inject` — `DomainModule` provides them — so they remain plain constructors in tests. Every provider body is `TODO()` today; that is safe because Hilt providers are lazy and Phase 1 injects nothing.
+**Hilt.** `VaultKeeperApplication` is `@HiltAndroidApp` (registered in the manifest); `MainActivity` is `@AndroidEntryPoint`, which is what lets `hiltViewModel()` resolve inside its composables. Use-case classes stay free of `@Inject` — `DomainModule` provides them — so they remain plain constructors in tests. `DomainModule`'s bodies are still `TODO()`; that is safe because Hilt providers are lazy and nothing injects a use-case yet.
 
-**Navigation.** One NavHost, `presentation/navigation/VaultKeeperNavHost.kt`, with string routes declared in `VaultRoute`: `lock` (start destination), `list`, `add`, `edit/{id}`, `detail/{id}`. Screens take plain values (`Long?`), never `NavBackStackEntry`, so they stay previewable. Start destination is `lock` deliberately — which destinations are reachable before unlock is a security question, so keep the graph auditable in that one file. Type-safe routes would need the kotlinx-serialization plugin, which is not a dependency here.
+**Navigation.** One NavHost, `presentation/navigation/VaultKeeperNavHost.kt`, with string routes declared in `VaultRoute`: `set_pin`, `lock`, `list`, `add`, `edit/{id}`, `detail/{id}`. Screens take plain values (`Long?`, lambdas), never `NavBackStackEntry`, so they stay previewable. Type-safe routes would need the kotlinx-serialization plugin, which is not a dependency here.
+
+**The start destination is chosen in `MainActivity`, not hardcoded in the graph** — `set_pin` when `PinManager.isPinSet()` is false, `lock` otherwise, decided once in `onCreate` before the graph is built. That is the half of "PIN setup appears exactly once" that the graph cannot express; the other half is `popUpTo(SET_PIN) { inclusive = true }` on the way out of it. Both `set_pin → lock` and `lock → list` pop inclusively, so neither the lock screen nor the setup screen is ever left underneath unlocked content where the back gesture could reach it. Keep the graph auditable in that one file: which destinations are reachable before unlock is a security question, not a UX one.
 
 **Single-activity Compose app.** `MainActivity` calls `enableEdgeToEdge()` and passes `Scaffold`'s `innerPadding` down to the NavHost. Any new screen must consume that padding (or apply its own insets) or it will draw underneath the status and navigation bars.
+
+**`MainActivity` extends `FragmentActivity`, not `ComponentActivity`.** Every public `androidx.biometric.BiometricPrompt` constructor takes a `FragmentActivity` — the library hosts its prompt in a fragment so it survives configuration change, and the `Context`-based constructor is `@RestrictTo(LIBRARY)`. `FragmentActivity` *is* a `ComponentActivity`, so `enableEdgeToEdge`, `setContent`, Hilt and `hiltViewModel()` are unaffected. This is not `AppCompatActivity`, so the plain `android:Theme.Material.Light.NoActionBar` window theme still works — do not "upgrade" it.
 
 **Theming lives in `app/src/main/java/com/vaultkeeper/app/ui/theme/`.** `VaultKeeperTheme` defaults to `dynamicColor = true`, so on API 31+ the Material You wallpaper palette wins and the hardcoded `Purple40`/`Purple80` values in `Color.kt` are ignored. Editing `Color.kt` and seeing no change on a modern device is expected — pass `dynamicColor = false` or change the default to make the static scheme take effect. The XML `Theme.VaultKeeper` in `res/values/themes.xml` is a bare `android:Theme.Material.Light.NoActionBar` used only as the pre-Compose window theme; all visible styling is Compose-side. `res/values/colors.xml` was deleted — nothing referenced it and Compose owns theming.
 
@@ -97,9 +102,26 @@ security layer, not its owner — Phase 3's unlock flow injects the same `Keysto
 
 **Root detection is advisory-by-design but fails closed.** `RootDetectionManager` takes its inputs (su paths, `Build.TAGS`, emulator flag) as constructor parameters so the compromised path is provable on the JVM without rooting anything. Note that **stock emulator images report `test-keys`**, so that signal is ignored when the emulator check matches — otherwise every developer emulator would be declared compromised. An `su` binary is fatal everywhere, emulator included.
 
-`androidx.biometric` is deliberately absent — its newest release is 1.4.0-alpha07 and this project pins stable versions only, so `BiometricAuthenticator` is dependency-free until that changes.
+## App lock
 
-**Backups are on** (`allowBackup="true"`) with the template's placeholder `res/xml/backup_rules.xml` and `data_extraction_rules.xml`, which exclude nothing. The app is about to persist an encrypted vault — these rules must be revisited before Phase 2 ships.
+**`androidx.biometric` is pinned to `1.4.0-alpha07` — the one deliberate pre-release in this project.** The stable-only rule was suspended here because checking it out showed there is no working stable option:
+
+- Stable is **1.1.0 (January 2021)**. It throws `NoClassDefFoundError: android/security/identity/IdentityCredential` below API 30 — i.e. at this project's own `minSdk 29` floor — and reports wrong error codes on Android 15.
+- The **platform** `android.hardware.biometrics` API cannot express this requirement at `minSdk 29` at all: `BiometricManager.Authenticators` (which holds `BIOMETRIC_STRONG`), `BiometricPrompt.Builder.setAllowedAuthenticators` and `BiometricManager.canAuthenticate(int)` are **all API 30**, verified in `platforms/android-37.0/data/api-versions.xml`. Any claim that "BiometricPrompt is fully available at minSdk 29, no version gate needed" is true only *because* androidx backports it — the AAR ships a `BiometricManager$Api29Impl`.
+
+Only the classic `BiometricPrompt(FragmentActivity, Executor, AuthenticationCallback)` API is used, and it has been unchanged since 1.0, so the alpha supplies a fixed implementation without exposing this codebase to alpha API churn. Do not migrate to `registerForAuthenticationResult()` or `biometric-compose` while the version is a pre-release. Re-evaluate when 1.4.0 goes stable.
+
+**`BIOMETRIC_STRONG` only, never `BIOMETRIC_WEAK`.** Class 3 requires a hardware-backed matcher in the TEE and a spoof-acceptance rate under 7%; Class 2 permits software matching and is typically camera face unlock. Only Class 3 can gate a Keystore key, which is what keeps the door open for binding the vault key to the prompt. On the test device this is visible: the prompt offers the ultrasonic fingerprint reader and not face unlock.
+
+**The PIN record is Keystore-wrapped, not stored in `EncryptedSharedPreferences`.** `PinManager` derives PBKDF2-HMAC-SHA256, 100,000 iterations, 16-byte random salt, then encrypts `salt ‖ hash` with the same `KeystoreManager` the vault passphrase uses and writes the base64 blob to plain preferences via `PinStore`. `androidx.security:security-crypto` reached 1.1.0 in July 2025 with **every API deprecated** in favour of "direct use of Android Keystore" — this is that, without the dependency. Be clear-eyed about the arithmetic: a 4-digit PIN is 10,000 possibilities, so PBKDF2 alone would fall to offline brute force in about an hour. The Keystore wrap (the record cannot be attacked off the device) and the lockout (guesses are capped on it) are what actually protect it.
+
+**The failed-attempt counter is persisted, deliberately.** The phase spec put the lockout entirely in `viewModelScope`, which a force-stop clears — five guesses, swipe away, repeat. `PinStore` keeps the count on disk and `LockViewModel.init` re-enters the lockout when it is already at the maximum, so restarting the app cannot reset the strikes or skip the wait. The attempts are only forgiven once a countdown has been served in full. This is verified on-device, not just in `LockViewModelTest`.
+
+**Testability seams.** `PinStore` and `BiometricHelper` are interfaces for the same reason `KeyProvider` is: `SharedPreferences` and `BiometricManager` do not exist on a JVM, and without the split the PBKDF2 code and the whole lockout state machine could only be tested on a device. `PinManager` also takes its `CoroutineDispatcher`, so `LockViewModelTest` can put the hashing and `viewModelScope` on one test scheduler and run the 30-second countdown in virtual time.
+
+**Raw PINs never reach a ViewModel field.** Entered digits live in the screen's `remember` state and are passed as call arguments only. Note `remember`, *not* `rememberSaveable` — saved instance state is written to disk by the framework, so a saveable PIN would be a plaintext PIN on disk.
+
+**Backups are on** (`allowBackup="true"`) with the template's placeholder `res/xml/backup_rules.xml` and `data_extraction_rules.xml`, which exclude nothing. The app now persists an encrypted vault *and* the wrapped PIN record — both are useless without the device-bound Keystore key, so a restored backup fails closed rather than leaking. These rules should still be narrowed before any release build.
 
 ## Conventions
 

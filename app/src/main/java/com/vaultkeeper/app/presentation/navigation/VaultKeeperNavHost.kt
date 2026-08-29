@@ -11,25 +11,53 @@ import com.vaultkeeper.app.presentation.credential.CredentialDetailScreen
 import com.vaultkeeper.app.presentation.credential.CredentialFormScreen
 import com.vaultkeeper.app.presentation.credential.CredentialListScreen
 import com.vaultkeeper.app.presentation.lock.LockScreen
+import com.vaultkeeper.app.presentation.lock.SetPinScreen
 
 // LEARN: The whole navigation graph in one file, so the set of reachable destinations is auditable
 // at a glance — for a password manager that matters, since "can this screen be reached before the
-// vault is unlocked?" is a security question, not a UX one. Start destination is LOCK for the same
-// reason. Argument types are declared (NavType.LongType) rather than left as strings so a malformed
-// deep link is rejected by the navigation library instead of by a parse crash inside a screen.
-// Screens receive plain values, never NavBackStackEntry, which keeps them previewable and testable.
+// vault is unlocked?" is a security question, not a UX one. Argument types are declared
+// (NavType.LongType) rather than left as strings so a malformed deep link is rejected by the
+// navigation library instead of by a parse crash inside a screen. Screens receive plain values,
+// never NavBackStackEntry, which keeps them previewable and testable.
+//
+// LEARN: What popUpTo(LOCK) { inclusive = true } does, and why omitting it would be a security bug
+// rather than a UX wrinkle. navigate() normally *pushes*: the lock screen would stay on the back
+// stack underneath the credential list. popUpTo names a destination to pop back to before landing
+// on the new one, and inclusive = true pops that destination as well — so lock is destroyed and
+// list becomes the only entry. Skip it and the back gesture from the list returns to a lock screen
+// which is now behind the unlocked content, and — worse — pressing back from *there* would either
+// exit to the launcher with the unlocked list still on the stack, or in a future phase let the user
+// walk backwards into vault screens without re-authenticating. The same reasoning applies to
+// SET_PIN: once a PIN exists, its creation screen must be unreachable, which is the graph-level
+// half of "SetPinScreen appears only once" (MainActivity's isPinSet() check is the other half).
 @Composable
 fun VaultKeeperNavHost(
     navController: NavHostController,
+    startDestination: String,
     modifier: Modifier = Modifier,
 ) {
     NavHost(
         navController = navController,
-        startDestination = VaultRoute.LOCK,
+        startDestination = startDestination,
         modifier = modifier,
     ) {
+        composable(VaultRoute.SET_PIN) {
+            SetPinScreen(
+                onPinSet = {
+                    navController.navigate(VaultRoute.LOCK) {
+                        popUpTo(VaultRoute.SET_PIN) { inclusive = true }
+                    }
+                },
+            )
+        }
         composable(VaultRoute.LOCK) {
-            LockScreen()
+            LockScreen(
+                onAuthenticated = {
+                    navController.navigate(VaultRoute.LIST) {
+                        popUpTo(VaultRoute.LOCK) { inclusive = true }
+                    }
+                },
+            )
         }
         composable(VaultRoute.LIST) {
             CredentialListScreen()

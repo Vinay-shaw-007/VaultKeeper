@@ -2,15 +2,17 @@ package com.vaultkeeper.app
 
 import android.app.AlertDialog
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.ui.Modifier
+import androidx.fragment.app.FragmentActivity
 import androidx.navigation.compose.rememberNavController
 import com.vaultkeeper.app.presentation.navigation.VaultKeeperNavHost
+import com.vaultkeeper.app.presentation.navigation.VaultRoute
+import com.vaultkeeper.app.security.PinManager
 import com.vaultkeeper.app.security.RootDetectionManager
 import com.vaultkeeper.app.security.RootStatus
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
@@ -24,11 +26,20 @@ import javax.inject.Inject
 // The tamper check runs before setContent so a compromised device never composes vault UI at all --
 // returning early is what makes the guard meaningful, since a dialog drawn over a live screen can
 // be dismissed by an attacker who controls the device.
+//
+// FragmentActivity rather than ComponentActivity: every public androidx.biometric BiometricPrompt
+// constructor takes a FragmentActivity (the library hosts its prompt in a fragment so it can
+// survive configuration change; the Context-based constructor is @RestrictTo). FragmentActivity
+// *is* a ComponentActivity, so enableEdgeToEdge, setContent, Hilt and hiltViewModel() are all
+// unaffected -- and this is not AppCompatActivity, so the plain Material window theme still works.
 @AndroidEntryPoint
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     @Inject
     lateinit var rootDetectionManager: RootDetectionManager
+
+    @Inject
+    lateinit var pinManager: PinManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,6 +49,12 @@ class MainActivity : ComponentActivity() {
             return
         }
 
+        // Decided once, before the graph is built, and never revisited for the life of the
+        // activity. Making it the NavHost's start destination -- rather than something LockScreen
+        // could navigate to -- is what guarantees PIN creation is reachable only when no PIN
+        // exists. isPinSet() reads a single preference, cheap enough for onCreate.
+        val startDestination = if (pinManager.isPinSet()) VaultRoute.LOCK else VaultRoute.SET_PIN
+
         enableEdgeToEdge()
         setContent {
             VaultKeeperTheme {
@@ -45,6 +62,7 @@ class MainActivity : ComponentActivity() {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
                     VaultKeeperNavHost(
                         navController = navController,
+                        startDestination = startDestination,
                         modifier = Modifier.padding(innerPadding),
                     )
                 }

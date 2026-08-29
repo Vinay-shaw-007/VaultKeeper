@@ -22,6 +22,14 @@ hiltNavigationCompose = "1.4.0"
 room = "2.8.4"
 # Successor to the end-of-life net.zetetic:android-database-sqlcipher (4.5.4, 2022).
 sqlcipher = "4.18.0"
+# The one deliberate pre-release pin in this project. androidx.biometric's newest stable is
+# 1.1.0 (January 2021), which throws NoClassDefFoundError for android.security.identity.
+# IdentityCredential below API 30 -- i.e. at this project's own minSdk 29 floor -- and returns
+# wrong error codes on Android 15. 1.4.0-alpha07 (April 2026) is the maintained line. Only the
+# classic BiometricPrompt(FragmentActivity, Executor, callback) API is used, which has been
+# unchanged since 1.0, so the alpha supplies a fixed implementation without exposing this
+# codebase to alpha API churn. Re-evaluate when 1.4.0 goes stable.
+biometric = "1.4.0-alpha07"
 
 # --- Async -------------------------------------------------------------------
 coroutines = "1.11.0"
@@ -60,6 +68,7 @@ androidx-room-runtime = { group = "androidx.room", name = "room-runtime", versio
 androidx-room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = "room" }
 androidx-room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
 sqlcipher-android = { group = "net.zetetic", name = "sqlcipher-android", version.ref = "sqlcipher" }
+androidx-biometric = { group = "androidx.biometric", name = "biometric", version.ref = "biometric" }
 
 # Async
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
@@ -68,6 +77,7 @@ kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }
 androidx-espresso-core = { group = "androidx.test.espresso", name = "espresso-core", version.ref = "espressoCore" }
+kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

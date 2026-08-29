@@ -83,9 +83,13 @@ class AndroidKeystoreKeyProvider(
             .setIsStrongBoxBacked(useStrongBox)
             .build()
 
-        // TODO(Phase 3): add setUserAuthenticationRequired(true) so the key can only be used after
-        //  a biometric or PIN unlock. It is deliberately absent now: with it set, nothing could
-        //  open the database until the Phase 3 unlock flow exists.
+        // TODO(Phase 4): add setUserAuthenticationRequired(true) plus
+        //  setUserAuthenticationParameters(0, AUTH_BIOMETRIC_STRONG) so the key can only be used
+        //  after an unlock, and pass the resulting Cipher to BiometricPrompt as a CryptoObject.
+        //  Deliberately deferred past Phase 3: the app lock authenticates the *user* but does not
+        //  yet gate any decryption, and setting this now would make the key unusable outside an
+        //  unlock window -- breaking VaultPassphraseProvider the moment a screen opens the vault.
+        //  Binding the prompt to the key belongs in the same change that first reads credentials.
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
             .apply { init(spec) }
             .generateKey()
