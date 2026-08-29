@@ -54,6 +54,11 @@ class PinManager(
         }
         session.unlock(passphrase)
         store.writeFailedAttempts(0)
+
+        // Repairs the biometric path whenever it is missing -- a fingerprint enrolled after setup,
+        // a key invalidated by an enrolment change, or a record an older build wrote that can no
+        // longer be unwrapped. Wrapping needs no prompt, so this is silent.
+        passphraseProvider.ensureBiometricEnrolled(passphrase)
         return true
     }
 
@@ -67,7 +72,15 @@ class PinManager(
      * "the callback said yes" basis alone -- the hardware had to cooperate.
      */
     fun completeBiometricUnlock(authenticatedCipher: Cipher): Boolean {
-        val passphrase = passphraseProvider.unlockWithBiometric(authenticatedCipher) ?: return false
+        val passphrase = passphraseProvider.unlockWithBiometric(authenticatedCipher)
+
+        if (passphrase == null) {
+            // The fingerprint matched but the record would not unwrap, so that record is unusable
+            // and will stay unusable. Discarding it stops the UI offering a path that cannot work
+            // and lets the next PIN unlock write a fresh one.
+            passphraseProvider.discardBiometricUnlock()
+            return false
+        }
         session.unlock(passphrase)
         store.writeFailedAttempts(0)
         return true

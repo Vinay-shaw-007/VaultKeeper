@@ -5,11 +5,14 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import java.security.GeneralSecurityException
 import java.security.SecureRandom
+import java.security.spec.MGF1ParameterSpec
 import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.OAEPParameterSpec
 import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.PSource
 import javax.crypto.spec.SecretKeySpec
 
 /**
@@ -118,7 +121,8 @@ class VaultPassphraseProvider(
         if (!hasBiometricUnlock()) return null
         return try {
             val privateKey = keyProvider.getAuthBoundPrivateKey() ?: return null
-            Cipher.getInstance(RSA_TRANSFORMATION).apply { init(Cipher.DECRYPT_MODE, privateKey) }
+            Cipher.getInstance(RSA_TRANSFORMATION)
+                .apply { init(Cipher.DECRYPT_MODE, privateKey, oaepParameters()) }
         } catch (_: KeyPermanentlyInvalidatedException) {
             discardBiometricUnlock()
             null
@@ -148,6 +152,21 @@ class VaultPassphraseProvider(
     }
 
     /**
+     * Stores the biometric copy of [passphrase] if there is not already a usable one.
+     *
+     * Called after every successful PIN unlock, which makes the biometric path self-healing in
+     * three situations that would otherwise leave it permanently broken: the user had no
+     * fingerprint enrolled when the vault was created and added one later; the auth-bound key was
+     * invalidated by an enrolment change and the stale record discarded; or -- as actually happened
+     * -- a record was written by a build whose OAEP parameters could not be decrypted back.
+     * Re-enrolling is free here because the passphrase is already in hand and wrapping needs no
+     * prompt.
+     */
+    fun ensureBiometricEnrolled(passphrase: ByteArray) {
+        if (!hasBiometricUnlock()) enrolBiometric(passphrase)
+    }
+
+    /**
      * Stores the biometric copy of [passphrase].
      *
      * Needs no prompt: the auth-bound key is a key *pair*, and encrypting uses the public half,
@@ -156,7 +175,7 @@ class VaultPassphraseProvider(
     private fun enrolBiometric(passphrase: ByteArray) {
         try {
             val cipher = Cipher.getInstance(RSA_TRANSFORMATION).apply {
-                init(Cipher.ENCRYPT_MODE, keyProvider.getOrCreateAuthBoundPublicKey())
+                init(Cipher.ENCRYPT_MODE, keyProvider.getOrCreateAuthBoundPublicKey(), oaepParameters())
             }
             store.writeBiometricWrappedPassphrase(cipher.doFinal(passphrase).toBase64())
         } catch (_: Exception) {
@@ -207,6 +226,30 @@ class VaultPassphraseProvider(
             characters.fill(' ')
         }
     }
+
+    /**
+     * OAEP parameters, stated explicitly because the two sides of this wrapping disagree by default.
+     *
+     * The passphrase is encrypted by a public key extracted into software and decrypted inside the
+     * Keystore -- two different RSA implementations. "OAEPWithSHA-256AndMGF1Padding" names only the
+     * *label* digest and leaves MGF1 to the provider, and the two providers pick differently:
+     * Conscrypt uses MGF1-SHA256, AndroidKeyStore uses MGF1-SHA1. Encrypting with one and
+     * decrypting with the other fails at unwrap time, *after* a perfectly good fingerprint, which
+     * is what surfaced to the user as "Biometric unlock unavailable -- use your PIN".
+     *
+     * SHA-1 rather than SHA-256 for MGF1 because that is what the Keystore actually implements:
+     * asking it for MGF1-SHA256 is rejected outright at Cipher.init with InvalidKeyException,
+     * since authorising a non-default MGF1 digest needs setMgf1Digests, which is API 35+ and this
+     * app is minSdk 29. MGF1-SHA1 is not a weakness -- OAEP's mask generation does not need
+     * collision resistance, and the label digest is still SHA-256. AuthBoundKeyTest pins this
+     * whole contract so it cannot silently drift again.
+     */
+    private fun oaepParameters() = OAEPParameterSpec(
+        "SHA-256",
+        "MGF1",
+        MGF1ParameterSpec.SHA1,
+        PSource.PSpecified.DEFAULT,
+    )
 
     private fun ByteArray.toBase64(): String = Base64.getEncoder().encodeToString(this)
 
