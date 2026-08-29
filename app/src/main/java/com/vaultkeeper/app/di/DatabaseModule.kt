@@ -3,7 +3,9 @@ package com.vaultkeeper.app.di
 import android.content.Context
 import androidx.room.Room
 import com.vaultkeeper.app.data.local.CredentialDao
+import com.vaultkeeper.app.data.local.CredentialsMigration1To2
 import com.vaultkeeper.app.data.local.VaultDatabase
+import com.vaultkeeper.app.security.KeystoreManager
 import com.vaultkeeper.app.security.VaultPassphraseProvider
 import dagger.Module
 import dagger.Provides
@@ -30,6 +32,7 @@ object DatabaseModule {
     fun provideVaultDatabase(
         @ApplicationContext context: Context,
         passphraseProvider: VaultPassphraseProvider,
+        keystoreManager: KeystoreManager,
     ): VaultDatabase {
         // The factory retains this array in a private final field and re-reads it on every
         // reopen, so it must not be zeroed afterwards -- doing so breaks the next connection.
@@ -37,11 +40,11 @@ object DatabaseModule {
 
         return Room.databaseBuilder(context, VaultDatabase::class.java, VaultDatabase.FILE_NAME)
             .openHelperFactory(factory)
-            // Pre-release only. There has never been a shipped version 1 database holding real
-            // data, so dropping and recreating on a schema change is cheaper than writing a
-            // Migration nobody will ever run. This must become a real Migration before any
-            // release build -- at that point a destructive fallback silently deletes user vaults.
-            .fallbackToDestructiveMigration(dropAllTables = true)
+            // No destructive fallback. Every schema change from here needs a Migration listed
+            // here, and a missing one now fails loudly at open time instead of silently emptying
+            // the vault. CredentialsMigration1To2 needs the Keystore because version 1 stored
+            // passwords in plaintext and version 2 stores them encrypted.
+            .addMigrations(CredentialsMigration1To2(keystoreManager))
             .build()
     }
 

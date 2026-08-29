@@ -35,6 +35,8 @@ Run from the project root. The shell here is PowerShell (use `.\gradlew.bat`); u
 
 Android Lint is the only static analysis configured — there is no ktlint, detekt, or spotless, so there is no formatting task to run.
 
+**`build` does not compile the instrumented tests.** `assemble` skips the androidTest variant, so `app/src/androidTest` can sit broken through a green `./gradlew build` — which is exactly how a Phase 4 entity rename left `VaultDatabaseEncryptionTest` uncompilable without anyone noticing. After changing an entity, DAO or any type the instrumented tests touch, run `.\gradlew.bat compileDebugAndroidTestKotlin` (no device needed) or the full `connectedDebugAndroidTest`.
+
 The SDK location comes from the untracked `local.properties`; a fresh clone needs that file (or `ANDROID_HOME`) before any Gradle task will run.
 
 **`adb` is not on PATH on this machine.** Call it by full path when checking for a device before `installDebug` or `connectedDebugAndroidTest`: `& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" devices -l`.
@@ -162,7 +164,11 @@ The Keystore master key is non-exportable and device-bound, so it does *not* com
 
 **Time-dependent text needs a ticking clock.** "Updated 3 minutes ago" is derived from `System.currentTimeMillis()`, but a row only recomposes when its inputs change — and a stored credential does not change as time passes. Reading the clock inside the row froze each label at first composition, which on device produced a list where a newer entry claimed to be older than an older one. `CredentialListScreen` hoists `now` into state and ticks it every 30s, passing it down as an explicit input.
 
-**Room is at `version = 2` with `fallbackToDestructiveMigration(dropAllTables = true)`.** Correct while pre-release — version 1 never shipped and held no real data — and it silently deletes user vaults the moment it does. Replace it with a real `Migration` before any release build. Note the non-deprecated overload takes the boolean.
+**Room is at `version = 2` with a real migration and no destructive fallback.** `CredentialsMigration1To2` is registered via `addMigrations` in `DatabaseModule`; there is deliberately no `fallbackToDestructiveMigration`, so a future schema change without a migration now **fails loudly at open time** instead of silently emptying every user's vault. Every schema change from here needs a `Migration` added there.
+
+That migration is unusual in taking a `KeystoreManager`: version 1 stored `password` as plaintext and version 2 stores `encrypted_password`, which is a *data* transformation SQL cannot perform. It reads each row in Kotlin, re-encrypts, and writes it into the new table — all inside the transaction Room wraps `migrate()` in, so it cannot half-apply. SQLite can't portably rename or drop columns, hence the create-copy-drop-rename shape. The one deliberate loss is v1's `notes` column, which v2 has no field for.
+
+`CredentialsMigrationTest` builds a real v1 SQLCipher database and opens it through the **production** Room configuration, so Room's own schema validation catches any drift between the migration's `CREATE TABLE` and `CredentialEntity`. It does not use `androidx.room:room-testing` — `room-migration` needs kotlinx-serialization 1.8.1 to parse the schema JSON while `navigation-compose` pins the core artifact to `strictly 1.7.3`, and `MigrationTestHelper` dies on `AbstractMethodError`. Don't re-add that dependency expecting it to work.
 
 ## Conventions
 
