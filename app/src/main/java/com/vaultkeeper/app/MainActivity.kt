@@ -4,6 +4,7 @@ import android.app.AlertDialog
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
@@ -73,7 +74,17 @@ class MainActivity : FragmentActivity() {
         setContent {
             VaultKeeperTheme {
                 val navController = rememberNavController()
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
+                // LEARN: contentWindowInsets = 0 here, and the reason is a bug this once caused.
+                // A Scaffold insets its content for the status and navigation bars. Every
+                // credential destination has its own Scaffold with a TopAppBar, which insets for
+                // the status bar too -- so the bar was pushed down by that height twice, leaving
+                // an empty band above the title that read as a second, blank app bar.
+                // Insets belong to whichever composable actually draws to the screen edge, so this
+                // outer Scaffold now contributes background only and each screen owns its own.
+                Scaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                ) { innerPadding ->
                     VaultKeeperNavHost(
                         navController = navController,
                         startDestination = startDestination,

@@ -90,7 +90,11 @@ security layer, not its owner — the unlock flow injects the same `KeystoreMana
 
 **The start destination is chosen in `MainActivity`, not hardcoded in the graph** — `set_pin` when `PinManager.isPinSet()` is false, `lock` otherwise, decided once in `onCreate` before the graph is built. That is the half of "PIN setup appears exactly once" that the graph cannot express; the other half is `popUpTo(SET_PIN) { inclusive = true }` on the way out of it. Both `set_pin → lock` and `lock → list` pop inclusively, so neither the lock screen nor the setup screen is ever left underneath unlocked content where the back gesture could reach it. Keep the graph auditable in that one file: which destinations are reachable before unlock is a security question, not a UX one.
 
-**Single-activity Compose app.** `MainActivity` calls `enableEdgeToEdge()` and passes `Scaffold`'s `innerPadding` down to the NavHost. Any new screen must consume that padding (or apply its own insets) or it will draw underneath the status and navigation bars.
+**Single-activity Compose app, and every screen owns its own window insets.** `MainActivity` calls `enableEdgeToEdge()` and wraps the NavHost in a `Scaffold` that contributes **background only** — `contentWindowInsets = WindowInsets(0, 0, 0, 0)`.
+
+That zero is load-bearing. The outer `Scaffold` used to inset its content for the system bars, and each credential screen has its own `Scaffold` + `TopAppBar` which insets for the status bar too — so the app bar was pushed down by that height *twice*, leaving an empty band above the title that looked like a second, blank app bar. Insets belong to whichever composable actually draws to the screen edge.
+
+So: a screen with its own `Scaffold` (the three credential screens) gets insets for free. A screen without one (`LockScreen`, `SetPinScreen`) must apply `Modifier.windowInsetsPadding(WindowInsets.systemBars)` itself, as both now do.
 
 **`MainActivity` extends `FragmentActivity`, not `ComponentActivity`.** Every public `androidx.biometric.BiometricPrompt` constructor takes a `FragmentActivity` — the library hosts its prompt in a fragment so it survives configuration change, and the `Context`-based constructor is `@RestrictTo(LIBRARY)`. `FragmentActivity` *is* a `ComponentActivity`, so `enableEdgeToEdge`, `setContent`, Hilt and `hiltViewModel()` are unaffected. This is not `AppCompatActivity`, so the plain `android:Theme.Material.Light.NoActionBar` window theme still works — do not "upgrade" it.
 
