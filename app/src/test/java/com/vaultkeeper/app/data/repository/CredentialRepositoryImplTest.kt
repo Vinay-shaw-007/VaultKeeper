@@ -3,7 +3,7 @@ package com.vaultkeeper.app.data.repository
 import com.vaultkeeper.app.data.local.CredentialDao
 import com.vaultkeeper.app.data.local.CredentialEntity
 import com.vaultkeeper.app.domain.model.Credential
-import com.vaultkeeper.app.security.KeyProvider
+import com.vaultkeeper.app.security.FakeKeyProvider
 import com.vaultkeeper.app.security.KeystoreManager
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,13 +23,6 @@ import javax.crypto.spec.SecretKeySpec
  * same AES/GCM/NoPadding contract, so what is exercised here is the production mapping code.
  */
 class CredentialRepositoryImplTest {
-
-    private class FakeKeyProvider : KeyProvider {
-        private val key = SecretKeySpec(ByteArray(32) { it.toByte() }, "AES")
-        override fun getOrCreateKey() = key
-        override fun hasKey() = true
-        override fun deleteKey() = Unit
-    }
 
     /** In-memory stand-in for Room. Keeps every row it is given so writes can be inspected. */
     private class FakeCredentialDao : CredentialDao {

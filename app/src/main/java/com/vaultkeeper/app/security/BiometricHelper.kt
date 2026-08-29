@@ -6,6 +6,7 @@ import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import javax.crypto.Cipher
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
@@ -22,7 +23,14 @@ import kotlin.coroutines.resume
 // Concretely on the test device: the ultrasonic fingerprint sensor is Class 3 and will be offered;
 // its face unlock is Class 2 and will not be, which is the intended behaviour rather than a bug.
 sealed interface BiometricResult {
-    data object Success : BiometricResult
+    /**
+     * Authentication succeeded.
+     *
+     * [cipher] is the CryptoObject cipher the Keystore unlocked, non-null whenever one was
+     * supplied. It is the actual proof: a caller cannot fake it by faking this callback, because
+     * only a Class 3 match authorises the key it is bound to.
+     */
+    data class Success(val cipher: javax.crypto.Cipher? = null) : BiometricResult
 
     /**
      * Something went wrong, or the user dismissed the prompt.
@@ -63,7 +71,7 @@ interface BiometricHelper {
      * Takes the activity per call rather than holding one: this is a `@Singleton`, and a retained
      * Activity reference in a singleton is a leak of an entire view hierarchy.
      */
-    suspend fun authenticate(activity: FragmentActivity): BiometricResult
+    suspend fun authenticate(activity: FragmentActivity, cipher: Cipher?): BiometricResult
 }
 
 class AndroidBiometricHelper(
@@ -72,12 +80,12 @@ class AndroidBiometricHelper(
 
     override fun availability(): BiometricResult =
         when (BiometricManager.from(context).canAuthenticate(BIOMETRIC_STRONG)) {
-            BiometricManager.BIOMETRIC_SUCCESS -> BiometricResult.Success
+            BiometricManager.BIOMETRIC_SUCCESS -> BiometricResult.Success()
             BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> BiometricResult.NotEnrolled
             else -> BiometricResult.NotAvailable
         }
 
-    override suspend fun authenticate(activity: FragmentActivity): BiometricResult =
+    override suspend fun authenticate(activity: FragmentActivity, cipher: Cipher?): BiometricResult =
         suspendCancellableCoroutine { continuation ->
             val prompt = BiometricPrompt(
                 activity,
@@ -87,7 +95,9 @@ class AndroidBiometricHelper(
                     override fun onAuthenticationSucceeded(
                         result: BiometricPrompt.AuthenticationResult,
                     ) {
-                        if (continuation.isActive) continuation.resume(BiometricResult.Success)
+                        if (continuation.isActive) {
+                            continuation.resume(BiometricResult.Success(result.cryptoObject?.cipher))
+                        }
                     }
 
                     override fun onAuthenticationError(
@@ -134,6 +144,12 @@ class AndroidBiometricHelper(
                 .build()
 
             continuation.invokeOnCancellation { prompt.cancelAuthentication() }
-            prompt.authenticate(promptInfo)
+            // With a cipher the Keystore itself gates the unlock; without one the prompt is only
+            // an identity check. The vault always passes a cipher.
+            if (cipher == null) {
+                prompt.authenticate(promptInfo)
+            } else {
+                prompt.authenticate(promptInfo, BiometricPrompt.CryptoObject(cipher))
+            }
         }
 }

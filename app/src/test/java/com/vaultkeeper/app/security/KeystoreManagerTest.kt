@@ -22,14 +22,6 @@ import javax.crypto.spec.SecretKeySpec
  */
 class KeystoreManagerTest {
 
-    /** In-memory stand-in for the Android Keystore. Exportable, which is exactly what the real one is not. */
-    private class FakeKeyProvider : KeyProvider {
-        private val key = SecretKeySpec(ByteArray(32) { it.toByte() }, "AES")
-        override fun getOrCreateKey() = key
-        override fun hasKey() = true
-        override fun deleteKey() = Unit
-    }
-
     private val keystoreManager = KeystoreManager(FakeKeyProvider())
 
     @Test

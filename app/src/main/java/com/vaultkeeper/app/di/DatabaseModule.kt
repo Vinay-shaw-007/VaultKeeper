@@ -6,7 +6,7 @@ import com.vaultkeeper.app.data.local.CredentialDao
 import com.vaultkeeper.app.data.local.CredentialsMigration1To2
 import com.vaultkeeper.app.data.local.VaultDatabase
 import com.vaultkeeper.app.security.KeystoreManager
-import com.vaultkeeper.app.security.VaultPassphraseProvider
+import com.vaultkeeper.app.security.VaultSession
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -31,12 +31,18 @@ object DatabaseModule {
     @Singleton
     fun provideVaultDatabase(
         @ApplicationContext context: Context,
-        passphraseProvider: VaultPassphraseProvider,
+        session: VaultSession,
         keystoreManager: KeystoreManager,
     ): VaultDatabase {
+        // LEARN: The passphrase comes from the unlocked session, not from storage. That single
+        // change is what makes the lock screen cryptographic rather than cosmetic: there is no
+        // longer any way to obtain it without a PIN or a fingerprint having unwrapped it first.
+        // requirePassphrase() throws if the vault is locked, which is safe here because Hilt builds
+        // this lazily and nothing injects a repository before the list screen -- i.e. after unlock.
+        //
         // The factory retains this array in a private final field and re-reads it on every
         // reopen, so it must not be zeroed afterwards -- doing so breaks the next connection.
-        val factory = SupportOpenHelperFactory(passphraseProvider.getOrCreatePassphrase())
+        val factory = SupportOpenHelperFactory(session.requirePassphrase())
 
         return Room.databaseBuilder(context, VaultDatabase::class.java, VaultDatabase.FILE_NAME)
             .openHelperFactory(factory)

@@ -1,102 +1,229 @@
 package com.vaultkeeper.app.security
 
-import android.content.Context
-import android.content.SharedPreferences
-import androidx.core.content.edit
+import android.security.keystore.KeyPermanentlyInvalidatedException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.withContext
 import java.security.GeneralSecurityException
 import java.security.SecureRandom
+import java.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.SecretKey
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
 
-// LEARN: SQLCipher needs raw passphrase bytes, but a Keystore key can never be exported to produce
-// them -- getEncoded() returns null by design. The standard resolution is key wrapping: generate a
-// random passphrase once, encrypt it with the Keystore key, and store only that ciphertext. The
-// blob on disk is useless without the master key, which is non-exportable and bound to this device,
-// so the passphrase inherits the hardware key's protection without ever being derived from it.
-// The blob lives in plain SharedPreferences on purpose. EncryptedSharedPreferences would add a
-// second, redundant encryption layer over data that is already ciphertext, and that library was
-// deprecated in April 2025 anyway.
+/**
+ * Erases the vault database file.
+ *
+ * A one-method interface rather than a Context, so VaultPassphraseProvider stays JVM-testable --
+ * the same reason KeyProvider and VaultKeyStore are interfaces.
+ */
+fun interface VaultFileEraser {
+    fun eraseVaultDatabase()
+}
+
+// LEARN: Envelope encryption -- one data key, wrapped independently by two key-encryption-keys.
+//
+// The data key is the 32-byte SQLCipher passphrase. It is never stored in the clear; it is stored
+// twice, wrapped two different ways, and either one can recover it:
+//
+//   passphrase_by_pin = masterKey.encrypt( pinKey.encrypt(passphrase) )
+//   passphrase_by_bio = authBoundPublicKey.encrypt(passphrase)
+//
+// Why the PIN path is wrapped *twice*. PBKDF2 over a 4-digit PIN is only 10,000 possibilities, so a
+// blob protected by the PIN alone would fall to an offline attack in well under a second on a GPU.
+// Wrapping that result again with the device-bound Keystore key means an attacker holding a copy of
+// the file -- a cloud backup, a forensic image -- cannot begin guessing at all, because the outer
+// layer only opens on this phone. The PIN then adds a second factor on top of device binding
+// instead of replacing it, and guessing is forced through the app where the lockout applies.
+//
+// Why the biometric path is separate rather than derived from the PIN. The auth-bound key's rule is
+// enforced by the Keystore in the TEE, so even code running as root cannot decrypt without a real
+// Class 3 fingerprint. It is the stronger of the two paths. It is also the more fragile one: adding
+// or removing a fingerprint permanently invalidates that key. Because the PIN wrapping is an
+// independent copy of the same passphrase, that invalidation costs the user their shortcut and
+// never their data -- which is exactly why real password managers always keep a knowledge factor.
 class VaultPassphraseProvider(
-    private val context: Context,
+    private val store: VaultKeyStore,
+    private val fileEraser: VaultFileEraser,
     private val keystoreManager: KeystoreManager,
+    private val keyProvider: KeyProvider,
+    private val dispatcher: CoroutineDispatcher,
 ) {
 
-    private val preferences: SharedPreferences
-        get() = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+    /** True once a vault exists on this device. Cheap: one preference read. */
+    fun hasVault(): Boolean = store.readPinWrappedPassphrase() != null
+
+    /** True when a biometric wrapping has been stored and can be attempted. */
+    fun hasBiometricUnlock(): Boolean = store.readBiometricWrappedPassphrase() != null
 
     /**
-     * Returns the SQLCipher passphrase, generating and wrapping it on first run.
+     * Creates the vault: a fresh random passphrase, wrapped by [pin] and, where the hardware
+     * allows, by the auth-bound key as well.
      *
-     * The returned array is deliberately **not** zeroed by callers. SupportOpenHelperFactory keeps
-     * the reference in a private final field and re-reads it every time the database is reopened,
-     * so wiping it would break the next connection rather than harden anything.
+     * @return the passphrase, so the caller can open the session immediately.
      */
-    fun getOrCreatePassphrase(): ByteArray {
-        val stored = preferences.getString(KEY_WRAPPED_PASSPHRASE, null)
-            ?: return createAndStorePassphrase()
+    suspend fun createVault(pin: String): ByteArray = withContext(dispatcher) {
+        // A new vault means a new passphrase, so any database still on disk was encrypted with a
+        // passphrase nobody holds any more. Leaving it would make SQLCipher reject the file on
+        // every launch -- a permanent crash loop instead of a one-time reset.
+        fileEraser.eraseVaultDatabase()
 
-        return try {
-            unwrap(stored)
-        } catch (_: GeneralSecurityException) {
-            // LEARN: The orphaned-blob case, and why it must be recovered from rather than thrown.
-            // A wrapped passphrase can outlive the key that wrapped it: a restored backup carries
-            // the ciphertext to a device whose Keystore never held the key, and clearing app data
-            // or an OS key rotation has the same effect. decrypt() then fails the GCM tag check,
-            // which is the library working correctly -- it cannot tell "wrong key" from "tampered".
-            //
-            // Either way the vault file is unopenable and no amount of retrying changes that, so
-            // the only non-crashing move is to declare it lost and start clean. Deleting the
-            // database first is what keeps that decision honest: leaving the old file behind with
-            // a fresh passphrase would produce a file SQLCipher rejects on every launch, turning a
-            // one-time reset into a permanent crash loop.
-            discardUnopenableVault()
-            createAndStorePassphrase()
-        } catch (_: IllegalArgumentException) {
-            // EncryptedPayload.fromBase64String rejects a malformed blob before decryption is even
-            // attempted -- corrupted or truncated storage rather than a key mismatch. The vault is
-            // equally unopenable either way, so it takes the same recovery path.
-            discardUnopenableVault()
-            createAndStorePassphrase()
-        }
-    }
-
-    /** True once a passphrase exists, i.e. the vault has been created on this device. */
-    fun hasPassphrase(): Boolean = preferences.contains(KEY_WRAPPED_PASSPHRASE)
-
-    private fun createAndStorePassphrase(): ByteArray {
         // SecureRandom, not Random: this is the single secret protecting the whole vault, and a
         // predictable PRNG would make the database openable without the device.
-        val passphrase = ByteArray(PASSPHRASE_SIZE_BYTES)
-        SecureRandom().nextBytes(passphrase)
+        val passphrase = ByteArray(PASSPHRASE_SIZE_BYTES).also { SecureRandom().nextBytes(it) }
+        val salt = ByteArray(SALT_SIZE_BYTES).also { SecureRandom().nextBytes(it) }
 
-        // commit = true, not the default apply(): if the process dies before an async write lands,
-        // the next launch would generate a second passphrase and be unable to open the database
-        // written with the first one. That is unrecoverable data loss, so blocking here -- once,
-        // on first run only -- is the correct trade.
-        preferences.edit(commit = true) {
-            putString(KEY_WRAPPED_PASSPHRASE, keystoreManager.encrypt(passphrase).toBase64String())
+        store.writePinSalt(salt.toBase64())
+        store.writePinWrappedPassphrase(wrapWithPin(passphrase, pin, salt))
+        store.writeFailedAttempts(0)
+
+        enrolBiometric(passphrase)
+        passphrase
+    }
+
+    /**
+     * Attempts a PIN unlock.
+     *
+     * @return the passphrase, or null if the PIN was wrong. There is no separate "verify" step:
+     * AES-GCM authenticates its own ciphertext, so a wrong PIN fails the tag check and this returns
+     * null. Storing a password hash to compare against would be a second, redundant secret.
+     */
+    suspend fun unlockWithPin(pin: String): ByteArray? = withContext(dispatcher) {
+        val record = store.readPinWrappedPassphrase() ?: return@withContext null
+        val salt = store.readPinSalt()?.fromBase64() ?: return@withContext null
+
+        try {
+            // Outer layer first: device-bound, no user authentication involved.
+            val inner = keystoreManager.decrypt(EncryptedPayload.fromBase64String(record))
+            // Inner layer: only the right PIN derives a key whose GCM tag check passes.
+            val payload = EncryptedPayload.fromBase64String(String(inner))
+            decryptWithPin(payload, pin, salt)
+        } catch (_: GeneralSecurityException) {
+            null
+        } catch (_: IllegalArgumentException) {
+            null
         }
-
-        return passphrase
     }
 
-    private fun discardUnopenableVault() {
-        context.deleteDatabase(DATABASE_FILE_NAME)
-        preferences.edit(commit = true) { remove(KEY_WRAPPED_PASSPHRASE) }
+    /**
+     * A Cipher primed to unwrap the biometric copy, to be handed to BiometricPrompt.
+     *
+     * Returned locked: the Keystore refuses to let it do any work until the prompt reports a
+     * matching fingerprint. Null means biometric unlock is unavailable -- never enrolled, or the
+     * key was invalidated by an enrolment change, in which case the stale record is dropped so the
+     * UI stops offering a path that cannot work.
+     */
+    fun biometricUnlockCipher(): Cipher? {
+        if (!hasBiometricUnlock()) return null
+        return try {
+            val privateKey = keyProvider.getAuthBoundPrivateKey() ?: return null
+            Cipher.getInstance(RSA_TRANSFORMATION).apply { init(Cipher.DECRYPT_MODE, privateKey) }
+        } catch (_: KeyPermanentlyInvalidatedException) {
+            discardBiometricUnlock()
+            null
+        } catch (_: GeneralSecurityException) {
+            null
+        }
     }
 
-    private fun unwrap(stored: String): ByteArray =
-        keystoreManager.decrypt(EncryptedPayload.fromBase64String(stored))
+    /**
+     * Completes a biometric unlock with the cipher BiometricPrompt has just authenticated.
+     *
+     * @return the passphrase, or null if the record could not be unwrapped.
+     */
+    fun unlockWithBiometric(authenticatedCipher: Cipher): ByteArray? {
+        val record = store.readBiometricWrappedPassphrase() ?: return null
+        return try {
+            authenticatedCipher.doFinal(record.fromBase64())
+        } catch (_: GeneralSecurityException) {
+            null
+        }
+    }
+
+    /** Drops the biometric copy, leaving the PIN as the only way in. */
+    fun discardBiometricUnlock() {
+        store.clearBiometricWrappedPassphrase()
+        keyProvider.deleteAuthBoundKey()
+    }
+
+    /**
+     * Stores the biometric copy of [passphrase].
+     *
+     * Needs no prompt: the auth-bound key is a key *pair*, and encrypting uses the public half,
+     * which carries no authentication requirement. Only the later decrypt does.
+     */
+    private fun enrolBiometric(passphrase: ByteArray) {
+        try {
+            val cipher = Cipher.getInstance(RSA_TRANSFORMATION).apply {
+                init(Cipher.ENCRYPT_MODE, keyProvider.getOrCreateAuthBoundPublicKey())
+            }
+            store.writeBiometricWrappedPassphrase(cipher.doFinal(passphrase).toBase64())
+        } catch (_: Exception) {
+            // Deliberately broad. Biometric unlock is a convenience layered on top of the PIN, so
+            // nothing here may prevent the vault from being created. A device with no enrolled
+            // fingerprint throws InvalidAlgorithmParameterException, but OEM Keystore
+            // implementations are a well-known source of surprise ProviderExceptions and
+            // IllegalStateExceptions, and any of them would otherwise abort setPin() and leave the
+            // user unable to create a vault at all. Failing to enrol costs a shortcut; failing to
+            // create the vault costs the app.
+            store.clearBiometricWrappedPassphrase()
+        }
+    }
+
+    private fun wrapWithPin(passphrase: ByteArray, pin: String, salt: ByteArray): String {
+        val pinKey = derivePinKey(pin, salt)
+        val cipher = Cipher.getInstance(AES_TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, pinKey) }
+        val inner = EncryptedPayload(iv = cipher.iv, ciphertext = cipher.doFinal(passphrase))
+
+        // The inner blob is then sealed by the device-bound key, so it cannot be attacked off-device.
+        return keystoreManager.encrypt(inner.toBase64String().toByteArray()).toBase64String()
+    }
+
+    private fun decryptWithPin(payload: EncryptedPayload, pin: String, salt: ByteArray): ByteArray {
+        val pinKey = derivePinKey(pin, salt)
+        val cipher = Cipher.getInstance(AES_TRANSFORMATION).apply {
+            init(Cipher.DECRYPT_MODE, pinKey, javax.crypto.spec.GCMParameterSpec(TAG_BITS, payload.iv))
+        }
+        return cipher.doFinal(payload.ciphertext)
+    }
+
+    /**
+     * PBKDF2 turns the PIN into an AES key.
+     *
+     * 100,000 iterations is a deliberate cost multiplier: it applies once to the legitimate unlock
+     * and once to every one of an attacker's guesses. It cannot rescue a 4-digit keyspace on its
+     * own -- the device binding and the lockout do that -- but it is the third layer of the same
+     * defence, and it is what makes a longer PIN meaningfully more expensive to attack.
+     */
+    private fun derivePinKey(pin: String, salt: ByteArray): SecretKey {
+        val characters = pin.toCharArray()
+        val spec = PBEKeySpec(characters, salt, PBKDF2_ITERATIONS, KEY_SIZE_BITS)
+        try {
+            val bytes = SecretKeyFactory.getInstance(PBKDF2_ALGORITHM).generateSecret(spec).encoded
+            return SecretKeySpec(bytes, "AES")
+        } finally {
+            spec.clearPassword()
+            characters.fill(' ')
+        }
+    }
+
+    private fun ByteArray.toBase64(): String = Base64.getEncoder().encodeToString(this)
+
+    private fun String.fromBase64(): ByteArray = Base64.getDecoder().decode(this)
 
     companion object {
-        private const val PREFERENCES_NAME = "vault_keys"
-        private const val KEY_WRAPPED_PASSPHRASE = "wrapped_db_passphrase"
-
-        /**
-         * Duplicated from VaultDatabase.FILE_NAME rather than imported: security must not depend
-         * on the data layer, and this class is the one place that has to clean up after it.
-         */
-        private const val DATABASE_FILE_NAME = "vaultkeeper.db"
-
         /** 32 bytes = 256 bits, matching the master key strength. */
         private const val PASSPHRASE_SIZE_BYTES = 32
+        private const val SALT_SIZE_BYTES = 16
+        private const val KEY_SIZE_BITS = 256
+        private const val TAG_BITS = 128
+
+        // In Android's crypto providers since API 26, comfortably below this project's minSdk 29.
+        private const val PBKDF2_ALGORITHM = "PBKDF2WithHmacSHA256"
+        private const val PBKDF2_ITERATIONS = 100_000
+
+        private const val AES_TRANSFORMATION = "AES/GCM/NoPadding"
+        private const val RSA_TRANSFORMATION = "RSA/ECB/OAEPWithSHA-256AndMGF1Padding"
     }
 }

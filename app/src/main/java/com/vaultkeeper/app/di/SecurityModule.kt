@@ -1,6 +1,7 @@
 package com.vaultkeeper.app.di
 
 import android.content.Context
+import com.vaultkeeper.app.data.local.VaultDatabase
 import com.vaultkeeper.app.security.AndroidBiometricHelper
 import com.vaultkeeper.app.security.AndroidKeystoreKeyProvider
 import com.vaultkeeper.app.security.BiometricHelper
@@ -8,11 +9,12 @@ import com.vaultkeeper.app.security.KeyProvider
 import com.vaultkeeper.app.security.KeystoreManager
 import com.vaultkeeper.app.security.PasswordGenerator
 import com.vaultkeeper.app.security.PinManager
-import com.vaultkeeper.app.security.PinStore
+import com.vaultkeeper.app.security.VaultKeyStore
 import com.vaultkeeper.app.security.RootDetectionManager
 import com.vaultkeeper.app.security.SecureClipboard
-import com.vaultkeeper.app.security.SharedPreferencesPinStore
+import com.vaultkeeper.app.security.SharedPreferencesVaultKeyStore
 import com.vaultkeeper.app.security.VaultPassphraseProvider
+import com.vaultkeeper.app.security.VaultSession
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -41,15 +43,28 @@ object SecurityModule {
 
     @Provides
     @Singleton
-    fun provideVaultPassphraseProvider(
-        @ApplicationContext context: Context,
-        keystoreManager: KeystoreManager,
-    ): VaultPassphraseProvider = VaultPassphraseProvider(context, keystoreManager)
+    fun provideVaultSession(): VaultSession = VaultSession()
 
     @Provides
     @Singleton
-    fun providePinStore(@ApplicationContext context: Context): PinStore =
-        SharedPreferencesPinStore(context)
+    fun provideVaultPassphraseProvider(
+        @ApplicationContext context: Context,
+        store: VaultKeyStore,
+        keystoreManager: KeystoreManager,
+        keyProvider: KeyProvider,
+    ): VaultPassphraseProvider =
+        VaultPassphraseProvider(
+            store = store,
+            fileEraser = { context.deleteDatabase(VaultDatabase.FILE_NAME) },
+            keystoreManager = keystoreManager,
+            keyProvider = keyProvider,
+            dispatcher = Dispatchers.Default,
+        )
+
+    @Provides
+    @Singleton
+    fun provideVaultKeyStore(@ApplicationContext context: Context): VaultKeyStore =
+        SharedPreferencesVaultKeyStore(context)
 
     // The dispatcher is passed in rather than referenced inside PinManager so the PBKDF2 work can
     // be moved onto a test scheduler, which is what makes LockViewModel's lockout deterministic
@@ -57,9 +72,10 @@ object SecurityModule {
     @Provides
     @Singleton
     fun providePinManager(
-        pinStore: PinStore,
-        keystoreManager: KeystoreManager,
-    ): PinManager = PinManager(pinStore, keystoreManager, Dispatchers.Default)
+        passphraseProvider: VaultPassphraseProvider,
+        store: VaultKeyStore,
+        session: VaultSession,
+    ): PinManager = PinManager(passphraseProvider, store, session)
 
     @Provides
     @Singleton

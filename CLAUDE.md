@@ -8,13 +8,13 @@ VaultKeeper is a password manager at the end of **Phase 4 (credential CRUD)** �
 
 What is real: the package layout and Hilt graph; the Room entity/DAO/database opened through SQLCipher with a Keystore-wrapped passphrase; AES-256-GCM per-field password encryption on top of that; root detection gating `MainActivity`; the app lock (PBKDF2 PIN, `BIOMETRIC_STRONG` prompt, persisted five-strike lockout); and the full credential UI backed by a reactive `combine()` pipeline.
 
-What is still open, and deliberately so:
+The unlock is cryptographic, not cosmetic: the SQLCipher passphrase exists only in memory and only after a PIN or a Class 3 fingerprint has unwrapped it. There are no `TODO(Phase …)` markers left in `app/src/main`.
 
-- **The vault key is not yet bound to the unlock.** `KeyProvider` carries a `TODO(Phase 4)` for `setUserAuthenticationRequired`; unlocking proves identity but does not gate decryption, so a `CryptoObject`-bound key is the natural next step.
-- **Release builds are unminified and the schema fallback is destructive.** `fallbackToDestructiveMigration` is correct pre-release and becomes data loss the day real users exist — see the Room note below.
-- There is one instrumented-test-only concern left: `VaultDatabaseEncryptionTest` still exercises the DB directly.
+What is still open:
 
-Grep `TODO(Phase` to find the open work.
+- **Release builds are unminified.** `optimization { enable = false }` on the release build type; R8 has never been exercised, so the keep rules in `app/src/main/keepRules/` are untested.
+- **There is no export or recovery path.** With backup off and the key device-bound, uninstalling or losing the phone loses the vault permanently, and a forgotten PIN is unrecoverable by design. An encrypted user-controlled export is the obvious next feature.
+- **A 4-digit PIN is the weakest remaining link.** Device binding makes an offline attack impossible and the lockout caps on-device guessing at roughly 17 hours for the whole keyspace, but a 6-digit minimum or an escalating lockout would be the cheap next hardening.
 
 Git repository on branch `main`; Phase 1 is commit `f3091fe`, Phase 2 is `97d5756`, Phase 3 is `ac0e39e`.
 
@@ -75,7 +75,7 @@ presentation/ navigation/, lock/ (LockScreen + LockViewModel, SetPinScreen + Set
               credential/list/, credential/form/, credential/detail/ (screen + ViewModel each),
               components/ (PinPad)
 security/     KeyProvider, KeystoreManager, EncryptedPayload, VaultPassphraseProvider,
-              RootDetectionManager, PinManager, PinStore, BiometricHelper,
+              RootDetectionManager, PinManager, VaultKeyStore, VaultSession, BiometricHelper,
               PasswordGenerator, SecureClipboard
 di/           SecurityModule, DatabaseModule, DataModule, DomainModule (Hilt, SingletonComponent)
 ```
@@ -125,7 +125,24 @@ Only the classic `BiometricPrompt(FragmentActivity, Executor, AuthenticationCall
 
 **`BIOMETRIC_STRONG` only, never `BIOMETRIC_WEAK`.** Class 3 requires a hardware-backed matcher in the TEE and a spoof-acceptance rate under 7%; Class 2 permits software matching and is typically camera face unlock. Only Class 3 can gate a Keystore key, which is what keeps the door open for binding the vault key to the prompt. On the test device this is visible: the prompt offers the ultrasonic fingerprint reader and not face unlock.
 
-**The PIN record is Keystore-wrapped, not stored in `EncryptedSharedPreferences`.** `PinManager` derives PBKDF2-HMAC-SHA256, 100,000 iterations, 16-byte random salt, then encrypts `salt ‖ hash` with the same `KeystoreManager` the vault passphrase uses and writes the base64 blob to plain preferences via `PinStore`. `androidx.security:security-crypto` reached 1.1.0 in July 2025 with **every API deprecated** in favour of "direct use of Android Keystore" — this is that, without the dependency. Be clear-eyed about the arithmetic: a 4-digit PIN is 10,000 possibilities, so PBKDF2 alone would fall to offline brute force in about an hour. The Keystore wrap (the record cannot be attacked off the device) and the lockout (guesses are capped on it) are what actually protect it.
+**The vault passphrase is envelope-encrypted: one data key, two independent wrappings.** There is no PIN hash anywhere — that design was replaced because it made "unlocked" a boolean the app decided while the decryption key stayed usable regardless. `VaultPassphraseProvider` now stores the 32-byte SQLCipher passphrase twice:
+
+```
+passphrase_by_pin = masterKey.encrypt( PBKDF2(pin, salt).encrypt(passphrase) )
+passphrase_by_bio = authBoundPublicKey.encrypt(passphrase)
+```
+
+Unlocking *is* the decryption: a wrong PIN fails AES-GCM's authentication tag and yields nothing, so there is no boolean to bypass. The unwrapped passphrase lives in `VaultSession` in memory only, and `DatabaseModule` calls `session.requirePassphrase()` — so no unlock means no database, enforced by construction rather than by navigation.
+
+Three things about that shape are deliberate:
+
+- **The PIN path is wrapped twice.** PBKDF2 over a 4-digit PIN is 10,000 possibilities and would fall offline in well under a second on a GPU. The outer device-bound Keystore layer means a stolen file — a cloud backup, a forensic image — cannot be attacked at all, so guessing is forced onto the device where the persisted lockout applies. The PIN adds a factor on top of device binding rather than replacing it.
+- **The biometric path is a key *pair*.** Wrapping uses the public half, which carries no authentication requirement, so enrolment happens silently during PIN setup with no prompt. Only unwrapping needs a fingerprint. A symmetric auth-bound key would have forced a biometric prompt just to store the thing.
+- **Biometric invalidation costs a shortcut, never data.** `setInvalidatedByBiometricEnrollment(true)` destroys the auth-bound key when fingerprints change; the PIN wrapping is an independent copy of the same passphrase, so the vault still opens. This is why every real password manager keeps a knowledge factor.
+
+`enrolBiometric` catches `Exception` deliberately — biometric unlock is a convenience, and no Keystore surprise from an OEM may prevent a vault from being created.
+
+`androidx.security:security-crypto` reached 1.1.0 in July 2025 with **every API deprecated** in favour of "direct use of Android Keystore" — this is that, without the dependency.
 
 **The failed-attempt counter is persisted, deliberately.** The phase spec put the lockout entirely in `viewModelScope`, which a force-stop clears — five guesses, swipe away, repeat. `PinStore` keeps the count on disk and `LockViewModel.init` re-enters the lockout when it is already at the maximum, so restarting the app cannot reset the strikes or skip the wait. The attempts are only forgiven once a countdown has been served in full. This is verified on-device, not just in `LockViewModelTest`.
 

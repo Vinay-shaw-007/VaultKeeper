@@ -93,8 +93,14 @@ class LockViewModel @Inject constructor(
     fun authenticateWithBiometric(activity: FragmentActivity) {
         if (_authState.value is AuthState.LockedOut) return
         viewModelScope.launch {
-            when (val result = biometricHelper.authenticate(activity)) {
-                BiometricResult.Success -> onAuthenticated()
+            // The cipher is the unlock. A Success without one, or one that fails to unwrap, is not
+            // treated as authenticated -- the vault opens only if the Keystore actually operated.
+            val cipher = pinManager.biometricUnlockCipher()
+            when (val result = biometricHelper.authenticate(activity, cipher)) {
+                is BiometricResult.Success -> {
+                    val unlocked = result.cipher?.let(pinManager::completeBiometricUnlock) == true
+                    if (unlocked) onAuthenticated() else _message.value = BIOMETRIC_FAILED_MESSAGE
+                }
                 BiometricResult.NotEnrolled -> _message.value = NO_BIOMETRIC_MESSAGE
                 BiometricResult.NotAvailable -> _message.value = null
                 // Blank means the user dismissed the prompt on purpose; there is nothing to say.
@@ -131,6 +137,7 @@ class LockViewModel @Inject constructor(
         const val MAX_ATTEMPTS: Int = 5
         const val LOCKOUT_SECONDS: Int = 30
         const val NO_BIOMETRIC_MESSAGE: String = "No biometric enrolled — use your PIN."
+        const val BIOMETRIC_FAILED_MESSAGE: String = "Biometric unlock unavailable — use your PIN."
         private const val ONE_SECOND_MILLIS = 1_000L
     }
 }

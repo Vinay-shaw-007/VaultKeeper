@@ -2,11 +2,14 @@ package com.vaultkeeper.app.presentation.lock
 
 import androidx.fragment.app.FragmentActivity
 import com.vaultkeeper.app.security.BiometricHelper
+import com.vaultkeeper.app.security.FakeKeyProvider
 import com.vaultkeeper.app.security.BiometricResult
 import com.vaultkeeper.app.security.KeyProvider
 import com.vaultkeeper.app.security.KeystoreManager
 import com.vaultkeeper.app.security.PinManager
-import com.vaultkeeper.app.security.PinStore
+import com.vaultkeeper.app.security.VaultKeyStore
+import com.vaultkeeper.app.security.VaultPassphraseProvider
+import com.vaultkeeper.app.security.VaultSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -33,36 +36,49 @@ import javax.crypto.spec.SecretKeySpec
 @OptIn(ExperimentalCoroutinesApi::class)
 class LockViewModelTest {
 
-    private class FakeKeyProvider : KeyProvider {
-        private val key = SecretKeySpec(ByteArray(32) { it.toByte() }, "AES")
-        override fun getOrCreateKey() = key
-        override fun hasKey() = true
-        override fun deleteKey() = Unit
-    }
-
-    private class InMemoryPinStore : PinStore {
-        private var record: String? = null
+    private class InMemoryVaultKeyStore : VaultKeyStore {
+        private var pinWrapped: String? = null
+        private var salt: String? = null
+        private var biometricWrapped: String? = null
         private var attempts = 0
-        override fun readRecord(): String? = record
-        override fun writeRecord(record: String) { this.record = record }
-        override fun clearRecord() { record = null }
+        override fun readPinWrappedPassphrase(): String? = pinWrapped
+        override fun writePinWrappedPassphrase(record: String) { pinWrapped = record }
+        override fun readPinSalt(): String? = salt
+        override fun writePinSalt(salt: String) { this.salt = salt }
+        override fun readBiometricWrappedPassphrase(): String? = biometricWrapped
+        override fun writeBiometricWrappedPassphrase(record: String) { biometricWrapped = record }
+        override fun clearBiometricWrappedPassphrase() { biometricWrapped = null }
         override fun readFailedAttempts(): Int = attempts
         override fun writeFailedAttempts(count: Int) { attempts = count }
+        override fun clear() { pinWrapped = null; salt = null; biometricWrapped = null; attempts = 0 }
     }
 
     /** Never actually invoked here -- the lockout is a PIN-path concern. */
     private class FakeBiometricHelper : BiometricHelper {
         override fun availability(): BiometricResult = BiometricResult.NotEnrolled
-        override suspend fun authenticate(activity: FragmentActivity): BiometricResult =
-            BiometricResult.NotAvailable
+        override suspend fun authenticate(
+            activity: FragmentActivity,
+            cipher: javax.crypto.Cipher?,
+        ): BiometricResult = BiometricResult.NotAvailable
     }
 
     // Shared by Dispatchers.setMain (so viewModelScope is virtual) and by PinManager (so the PBKDF2
     // work is on the same scheduler). Without that second half, hashing would run on a real thread
     // pool the test scheduler cannot wait for, and the assertions would race it.
     private val dispatcher = StandardTestDispatcher()
-    private val store = InMemoryPinStore()
-    private val pinManager = PinManager(store, KeystoreManager(FakeKeyProvider()), dispatcher)
+    private val store = InMemoryVaultKeyStore()
+    private val session = VaultSession()
+    private val pinManager = PinManager(
+        VaultPassphraseProvider(
+            store = store,
+            fileEraser = { },
+            keystoreManager = KeystoreManager(FakeKeyProvider()),
+            keyProvider = FakeKeyProvider(),
+            dispatcher = dispatcher,
+        ),
+        store,
+        session,
+    )
 
     @Before
     fun setUp() {

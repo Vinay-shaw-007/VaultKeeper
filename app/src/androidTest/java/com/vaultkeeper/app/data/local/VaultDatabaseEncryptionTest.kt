@@ -5,7 +5,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.vaultkeeper.app.security.AndroidKeystoreKeyProvider
 import com.vaultkeeper.app.security.KeystoreManager
-import com.vaultkeeper.app.security.VaultPassphraseProvider
 import kotlinx.coroutines.runBlocking
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import org.junit.Assert.assertEquals
@@ -34,12 +33,10 @@ class VaultDatabaseEncryptionTest {
         System.loadLibrary("sqlcipher")
 
         val keystoreManager = KeystoreManager(AndroidKeystoreKeyProvider())
-        val passphraseProvider = VaultPassphraseProvider(
-            context = context,
-            keystoreManager = keystoreManager,
-        )
-        return Room.databaseBuilder(context, VaultDatabase::class.java, VaultDatabase.FILE_NAME)
-            .openHelperFactory(SupportOpenHelperFactory(passphraseProvider.getOrCreatePassphrase()))
+        // A fixed passphrase rather than the vault session's: this test is about the storage
+        // layer, and going through the real unlock would need a PIN and a fingerprint.
+        return Room.databaseBuilder(context, VaultDatabase::class.java, TEST_DB)
+            .openHelperFactory(SupportOpenHelperFactory(TEST_PASSPHRASE.toByteArray()))
             .addMigrations(CredentialsMigration1To2(keystoreManager))
             .build()
     }
@@ -77,7 +74,7 @@ class VaultDatabaseEncryptionTest {
         database.openHelper.writableDatabase
         database.close()
 
-        val file = context.getDatabasePath(VaultDatabase.FILE_NAME)
+        val file = context.getDatabasePath(TEST_DB)
         assertTrue("database file was never created", file.exists())
 
         val header = file.inputStream().use { stream ->
@@ -93,6 +90,8 @@ class VaultDatabaseEncryptionTest {
     }
 
     private companion object {
+        const val TEST_DB = "encryption-test.db"
+        const val TEST_PASSPHRASE = "encryption-test-passphrase"
         val SQLITE_MAGIC: ByteArray = "SQLite format 3 ".toByteArray(Charsets.US_ASCII)
     }
 }
