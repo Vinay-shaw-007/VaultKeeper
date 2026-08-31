@@ -2,20 +2,28 @@ package com.vaultkeeper.app.presentation.credential.form
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,6 +41,9 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vaultkeeper.app.R
+import com.vaultkeeper.app.domain.model.Credential
+import com.vaultkeeper.app.domain.model.CredentialField
+import com.vaultkeeper.app.domain.model.DuplicateMatch
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 
 // LEARN: One screen for add and edit, because the two differ only in whether fields start empty.
@@ -72,12 +83,22 @@ fun CredentialFormScreen(
             state = state,
             onSiteNameChange = viewModel::onSiteNameChange,
             onSiteUrlChange = viewModel::onSiteUrlChange,
+            onGroupChange = viewModel::onGroupChange,
             onUsernameChange = viewModel::onUsernameChange,
             onPasswordChange = viewModel::onPasswordChange,
             onGeneratePassword = viewModel::onGeneratePassword,
             onSave = viewModel::onSave,
             modifier = Modifier.padding(innerPadding),
         )
+
+        state.duplicatePrompt?.let { prompt ->
+            DuplicateCredentialDialog(
+                prompt = prompt,
+                onUpdate = viewModel::onUpdateExisting,
+                onSaveAnyway = viewModel::onSaveAnyway,
+                onDismiss = viewModel::onDismissDuplicate,
+            )
+        }
     }
 }
 
@@ -86,6 +107,7 @@ private fun CredentialFormContent(
     state: CredentialFormState,
     onSiteNameChange: (String) -> Unit,
     onSiteUrlChange: (String) -> Unit,
+    onGroupChange: (String) -> Unit,
     onUsernameChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
     onGeneratePassword: () -> Unit,
@@ -121,6 +143,12 @@ private fun CredentialFormContent(
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             modifier = Modifier.fillMaxWidth(),
+        )
+
+        GroupField(
+            group = state.group,
+            availableGroups = state.availableGroups,
+            onGroupChange = onGroupChange,
         )
 
         OutlinedTextField(
@@ -179,6 +207,189 @@ private fun CredentialFormContent(
     }
 }
 
+/**
+ * A group name that can be picked from what the vault already holds, or typed fresh.
+ *
+ * LEARN: Deliberately not a plain text field, and not a closed picker either. Free text alone gives
+ * a vault holding "Prod", "prod " and "Production" within a week -- three headers that look like
+ * one mistake because they are. A closed list alone cannot create the first group, or the fourth,
+ * without a separate "manage groups" screen that this app does not need. The editable combo box is
+ * the shape that makes reusing an existing name the path of least effort while leaving a new one
+ * one keystroke away. The last defence against near-duplicates is CredentialGroups.canonicalise on
+ * save, because a user can always type past any UI.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GroupField(
+    group: String,
+    availableGroups: List<String>,
+    onGroupChange: (String) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    // Nothing to drop down from until the vault holds a group, so the first credential ever added
+    // sees an ordinary text field rather than a control that opens onto an empty list.
+    val offersMenu = availableGroups.isNotEmpty()
+
+    ExposedDropdownMenuBox(
+        expanded = expanded && offersMenu,
+        onExpandedChange = { expanded = it },
+    ) {
+        OutlinedTextField(
+            value = group,
+            onValueChange = onGroupChange,
+            label = { Text("Group") },
+            supportingText = { Text("Optional - e.g. Production, Development") },
+            singleLine = true,
+            trailingIcon = {
+                if (offersMenu) {
+                    // SecondaryEditable so tapping the arrow opens the list instead of putting the
+                    // cursor in the field: on an editable anchor those are two different intents.
+                    ExposedDropdownMenuDefaults.TrailingIcon(
+                        expanded = expanded,
+                        modifier = Modifier.menuAnchor(
+                            ExposedDropdownMenuAnchorType.SecondaryEditable,
+                        ),
+                    )
+                }
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable),
+        )
+
+        ExposedDropdownMenu(
+            expanded = expanded && offersMenu,
+            onDismissRequest = { expanded = false },
+        ) {
+            DropdownMenuItem(
+                text = { Text("No group") },
+                onClick = {
+                    onGroupChange("")
+                    expanded = false
+                },
+            )
+            availableGroups.forEach { name ->
+                DropdownMenuItem(
+                    text = { Text(name) },
+                    onClick = {
+                        onGroupChange(name)
+                        expanded = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The duplicate warning: what already exists, why it matched, and the three ways out.
+ *
+ * LEARN: Three buttons, not two. "Update or skip" is the obvious pair and it is one short, because
+ * a *legitimate* near-duplicate exists in this app by design: the same username on the same host in
+ * two different environments is exactly what the grouping feature is for. Without "Save anyway"
+ * that pair would be unenterable, and a warning that cannot be overridden stops being a warning and
+ * becomes a rule the user has to work around by renaming things.
+ */
+@Composable
+private fun DuplicateCredentialDialog(
+    prompt: DuplicatePrompt,
+    onUpdate: () -> Unit,
+    onSaveAnyway: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val existing = prompt.primary.existing
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("You already have this one") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(matchExplanation(prompt.primary))
+
+                // The matched entry itself. No password, revealed or masked: this dialog exists to
+                // identify a credential, and nothing here needs the secret to do that.
+                Column {
+                    Text(
+                        text = existing.displayName,
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        text = existing.username,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = existing.group?.let { "Group: $it" } ?: "No group",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                when {
+                    prompt.identical ->
+                        Text("Everything you typed already matches it, so there is nothing to save.")
+
+                    prompt.canUpdate ->
+                        Text(
+                            "Updating it would change the " +
+                                prompt.changes.joinToString(", ") { it.label } + ".",
+                        )
+
+                    else ->
+                        Text("Saving will leave two entries that look the same.")
+                }
+
+                if (prompt.others > 0) {
+                    Text(
+                        text = if (prompt.others == 1) {
+                            "1 other entry also matches."
+                        } else {
+                            "${prompt.others} other entries also match."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            when {
+                prompt.identical -> TextButton(onClick = onDismiss) { Text("Keep existing") }
+                prompt.canUpdate -> TextButton(onClick = onUpdate) { Text("Update") }
+                else -> TextButton(onClick = onDismiss) { Text("Keep editing") }
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (prompt.canUpdate && !prompt.identical) {
+                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                }
+                TextButton(onClick = onSaveAnyway) { Text("Save anyway") }
+            }
+        },
+    )
+}
+
+/** Says which criteria fired, because "this is a duplicate" without a reason is not checkable. */
+private fun matchExplanation(match: DuplicateMatch): String = when {
+    match.matchedOnSiteName && match.matchedOnHost ->
+        "The site name, the URL and the username all match an entry in your vault."
+
+    match.matchedOnHost -> "The URL and the username match an entry in your vault."
+
+    else -> "The site name and the username match an entry in your vault."
+}
+
+private val CredentialField.label: String
+    get() = when (this) {
+        CredentialField.SITE_NAME -> "site name"
+        CredentialField.SITE_URL -> "URL"
+        CredentialField.USERNAME -> "username"
+        CredentialField.PASSWORD -> "password"
+        CredentialField.GROUP -> "group"
+    }
+
 @Preview(showBackground = true)
 @Composable
 private fun CredentialFormContentPreview() {
@@ -189,14 +400,46 @@ private fun CredentialFormContentPreview() {
                 siteUrl = "not a url",
                 username = "vinay@example.com",
                 password = "hunter2",
+                group = "Production",
+                availableGroups = listOf("Development", "Production"),
                 urlError = "Not a valid URL",
             ),
             onSiteNameChange = {},
             onSiteUrlChange = {},
+            onGroupChange = {},
             onUsernameChange = {},
             onPasswordChange = {},
             onGeneratePassword = {},
             onSave = {},
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun DuplicateCredentialDialogPreview() {
+    VaultKeeperTheme {
+        DuplicateCredentialDialog(
+            prompt = DuplicatePrompt(
+                primary = DuplicateMatch(
+                    existing = Credential(
+                        id = 4,
+                        siteName = "GitHub",
+                        siteUrl = "https://github.com",
+                        username = "vinay@example.com",
+                        password = "stored",
+                        group = "Production",
+                    ),
+                    matchedOnSiteName = true,
+                    matchedOnHost = true,
+                ),
+                others = 1,
+                changes = setOf(CredentialField.PASSWORD, CredentialField.GROUP),
+                canUpdate = true,
+            ),
+            onUpdate = {},
+            onSaveAnyway = {},
+            onDismiss = {},
         )
     }
 }

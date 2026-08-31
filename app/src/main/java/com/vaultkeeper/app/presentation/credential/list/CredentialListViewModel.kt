@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vaultkeeper.app.domain.model.Credential
 import com.vaultkeeper.app.domain.usecase.DeleteCredentialUseCase
+import com.vaultkeeper.app.domain.usecase.GetCredentialGroupsUseCase
 import com.vaultkeeper.app.domain.usecase.SearchCredentialsUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -15,7 +16,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -35,10 +39,61 @@ enum class SortOrder(val label: String) {
     }
 }
 
+/**
+ * Which slice of the vault the chip row is showing.
+ *
+ * LEARN: A sealed interface rather than a nullable String, because the filter has three states and
+ * a `String?` can only express two. "Everything" and "only the rows with no group" are different
+ * questions, and both are ones a user asks; collapsing them onto null would make one of the two
+ * unreachable, and picking which one to lose is not a decision worth making.
+ */
+sealed interface GroupFilter {
+
+    data object All : GroupFilter
+
+    data object Ungrouped : GroupFilter
+
+    data class Named(val name: String) : GroupFilter
+
+    fun matches(credential: Credential): Boolean = when (this) {
+        All -> true
+        Ungrouped -> credential.group == null
+        is Named -> credential.group.equals(name, ignoreCase = true)
+    }
+}
+
+/**
+ * Everything the list screen lets the user change about the view rather than about the data.
+ *
+ * LEARN: One object rather than three MutableStateFlows, and the reason is combine's shape.
+ * combine has typed overloads for two to five flows; a sixth silently falls through to the vararg
+ * version, where every value arrives as `Any?` and has to be cast by hand -- the sort of code that
+ * keeps compiling after someone reorders two arguments. Three inputs today would have become five,
+ * one short of that cliff. Folding the view options into a single value keeps the pipeline at
+ * three no matter how many switches the top bar grows later.
+ */
+data class ListOptions(
+    val sortOrder: SortOrder = SortOrder.NAME_ASC,
+    val filter: GroupFilter = GroupFilter.All,
+    val grouped: Boolean = true,
+)
+
+/**
+ * One group worth of rows, ready to render under a header.
+ *
+ * [group] is null for the ungrouped bucket. The label that bucket carries on screen ("Ungrouped")
+ * is a UI string and stays in the UI, so a group a user actually names "Ungrouped" is still a
+ * different section from the rows that have no group at all.
+ */
+data class CredentialSection(
+    val group: String?,
+    val credentials: List<Credential>,
+)
+
 // LEARN: What combine() does and why it beats reloading by hand. combine() takes several Flows and
 // produces a new one that re-emits whenever *any* input changes, always pairing the latest value
-// from each. Here three independent sources -- the database, the search box, and the sort menu --
-// feed one derived list, so changing the sort order re-renders without re-querying SQLite, and a
+// from each. Here three independent sources -- the database, the search box, and the view options
+// -- feed one derived list, so changing the sort order re-renders without re-querying SQLite, and a
 // row edited on another screen redraws without the list knowing an edit happened.
 //
 // The alternative is a refresh() the UI calls after every mutation. That is where stale-list bugs
@@ -53,14 +108,15 @@ enum class SortOrder(val label: String) {
 @HiltViewModel
 class CredentialListViewModel @Inject constructor(
     private val searchCredentials: SearchCredentialsUseCase,
+    private val getCredentialGroups: GetCredentialGroupsUseCase,
     private val deleteCredential: DeleteCredentialUseCase,
 ) : ViewModel() {
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
-    private val _sortOrder = MutableStateFlow(SortOrder.NAME_ASC)
-    val sortOrder: StateFlow<SortOrder> = _sortOrder.asStateFlow()
+    private val _options = MutableStateFlow(ListOptions())
+    val options: StateFlow<ListOptions> = _options.asStateFlow()
 
     /** The credential awaiting the undo window, hidden from the list but not yet deleted. */
     private val _pendingDeletion = MutableStateFlow<Credential?>(null)
@@ -68,12 +124,41 @@ class CredentialListViewModel @Inject constructor(
 
     private var deletionJob: Job? = null
 
+    /**
+     * Every group in the vault, for the filter chips and so the screen knows whether to offer them.
+     *
+     * LEARN: The onEach is a reconciliation, not a side effect for its own sake. A group exists
+     * only while a credential carries its name, so filtering by "Staging" and then deleting or
+     * re-filing the last staging credential leaves the list filtered by something no longer there
+     * -- an empty screen with a selected chip the user can no longer see to unselect. Dropping back
+     * to All is the recovery, and it belongs here rather than in a LaunchedEffect on the screen:
+     * a rule that lives in the UI is a rule the next screen to reuse this ViewModel does not get.
+     *
+     * It hangs off this flow rather than a collect in init so that it runs only while the screen is
+     * watching. A collector in init would hold a database subscription open for the whole life of
+     * the ViewModel and quietly defeat the WhileSubscribed below.
+     */
+    val groups: StateFlow<List<String>> = getCredentialGroups()
+        .onEach { available ->
+            val filter = _options.value.filter
+            if (filter is GroupFilter.Named && available.none { it.equals(filter.name, true) }) {
+                _options.update { it.copy(filter = GroupFilter.All) }
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(CACHE_TIMEOUT_MILLIS),
+            initialValue = emptyList(),
+        )
+
     val credentials: StateFlow<List<Credential>> = combine(
         _searchQuery.flatMapLatest { query -> searchCredentials(query) },
-        _sortOrder,
+        _options,
         _pendingDeletion,
-    ) { matches, order, pending ->
-        order.sort(matches.filterNot { it.id == pending?.id })
+    ) { matches, options, pending ->
+        options.sortOrder.sort(
+            matches.filterNot { it.id == pending?.id }.filter { options.filter.matches(it) },
+        )
     }.stateIn(
         scope = viewModelScope,
         // WhileSubscribed, not Eagerly: these objects hold decrypted passwords, so the cache is
@@ -83,12 +168,44 @@ class CredentialListViewModel @Inject constructor(
         initialValue = emptyList(),
     )
 
+    /**
+     * The same rows as [credentials], split into sections.
+     *
+     * Derived from that flow rather than from the database, so grouping costs one pass over a list
+     * already in memory and never a second query. Rows keep the order the sort put them in --
+     * groupBy preserves encounter order -- so the sort menu still governs within each section.
+     *
+     * Sections themselves are always alphabetical with the ungrouped bucket last, deliberately not
+     * following the sort order: two of the four orderings are by timestamp, and "which group was
+     * updated more recently" is a question with no useful answer. Group headers are navigation, and
+     * navigation that reorders itself is navigation you have to re-read every time.
+     */
+    val sections: StateFlow<List<CredentialSection>> = credentials
+        .map { rows ->
+            rows.groupBy { it.group }
+                .map { (group, grouped) -> CredentialSection(group, grouped) }
+                .sortedWith(compareBy(nullsLast(String.CASE_INSENSITIVE_ORDER)) { it.group })
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(CACHE_TIMEOUT_MILLIS),
+            initialValue = emptyList(),
+        )
+
     fun onSearchQueryChange(query: String) {
         _searchQuery.value = query
     }
 
     fun onSortOrderChange(order: SortOrder) {
-        _sortOrder.value = order
+        _options.update { it.copy(sortOrder = order) }
+    }
+
+    fun onGroupFilterChange(filter: GroupFilter) {
+        _options.update { it.copy(filter = filter) }
+    }
+
+    fun onGroupedChange(grouped: Boolean) {
+        _options.update { it.copy(grouped = grouped) }
     }
 
     /**

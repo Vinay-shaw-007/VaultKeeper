@@ -27,9 +27,16 @@ class CredentialRepositoryImpl(
     override fun observeById(id: Long): Flow<Credential?> =
         dao.observeById(id).map { entity -> entity?.toDomain(keystore) }
 
+    // The one read that needs no mapper: a group name is a plain String on both sides of this
+    // boundary, which is the same property that lets it survive an export unchanged.
+    override fun observeGroups(): Flow<List<String>> = dao.observeGroups()
+
     override suspend fun getById(id: Long): Credential? = dao.getById(id)?.toDomain(keystore)
 
     override suspend fun getAll(): List<Credential> = dao.getAll().map { it.toDomain(keystore) }
+
+    override suspend fun findByUsername(username: String): List<Credential> =
+        dao.findByUsername(username).map { it.toDomain(keystore) }
 
     override suspend fun add(credential: Credential): Long = dao.insert(credential.toEntity(keystore))
 

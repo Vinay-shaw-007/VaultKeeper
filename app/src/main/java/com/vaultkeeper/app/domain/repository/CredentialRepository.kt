@@ -12,6 +12,15 @@ interface CredentialRepository {
     fun observeAll(): Flow<List<Credential>>
     fun search(query: String): Flow<List<Credential>>
     fun observeById(id: Long): Flow<Credential?>
+
+    /**
+     * Every distinct group name in the vault, ungrouped rows excluded, ordered case-insensitively.
+     *
+     * Derived rather than stored: there is no groups table, so this is a DISTINCT over the column.
+     * See Credential.group for why that trade was made.
+     */
+    fun observeGroups(): Flow<List<String>>
+
     suspend fun getById(id: Long): Credential?
 
     /**
@@ -24,6 +33,16 @@ interface CredentialRepository {
      * reason to call it is to immediately re-encrypt under a passphrase the user just chose.
      */
     suspend fun getAll(): List<Credential>
+
+    /**
+     * Every credential stored under [username], compared case-insensitively.
+     *
+     * The narrow read behind duplicate detection: username equality is selective enough to keep the
+     * SQLCipher page decryptions proportional to real candidates, and the rest of the rule -- URL
+     * host normalisation -- is applied in Kotlin afterwards. Returns decrypted models like every
+     * other read here, because the caller has to compare passwords to say what an update changes.
+     */
+    suspend fun findByUsername(username: String): List<Credential>
 
     suspend fun add(credential: Credential): Long
 

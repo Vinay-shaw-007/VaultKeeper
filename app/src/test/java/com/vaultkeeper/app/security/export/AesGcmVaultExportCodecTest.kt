@@ -2,6 +2,7 @@ package com.vaultkeeper.app.security.export
 
 import com.vaultkeeper.app.domain.export.ImportOutcome
 import com.vaultkeeper.app.domain.model.Credential
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -24,6 +25,9 @@ import org.junit.Test
 class AesGcmVaultExportCodecTest {
 
     private val codec = AesGcmVaultExportCodec()
+
+    /** Hoisted rather than built per test: the compiler flags a Json created at each use site. */
+    private val json = Json { ignoreUnknownKeys = true }
 
     private val vault = listOf(
         credential("GitHub", "https://github.com", "alice", "correct horse battery staple"),
@@ -203,6 +207,39 @@ class AesGcmVaultExportCodecTest {
         val outcome = codec.decrypt(file, PASSPHRASE.toCharArray())
 
         assertEquals(emptyList<Credential>(), (outcome as ImportOutcome.Success).credentials)
+    }
+
+    @Test
+    fun `a group survives the round trip, and so does the absence of one`() {
+        val file = codec.encrypt(
+            listOf(
+                credential("Prod API", null, "svc", "p").copy(group = "Production"),
+                credential("Scratch", null, "me", "p"),
+            ),
+            PASSPHRASE.toCharArray(),
+        )
+
+        val recovered = (codec.decrypt(file, PASSPHRASE.toCharArray()) as ImportOutcome.Success)
+            .credentials
+
+        assertEquals("Production", recovered[0].group)
+        // Ungrouped must come back as null rather than "" or the string "null": the list renders
+        // those as three different things, only one of which is right.
+        assertEquals(null, recovered[1].group)
+    }
+
+    @Test
+    fun `a payload written before groups existed still reads`() {
+        // Deliberately not a round trip -- the point is a file this build did not write. Bumping
+        // FORMAT_VERSION for the new field would have made every such file unreadable, which is
+        // exactly why `group` is optional with a default instead.
+        val legacy = """{"credentials":[{"site_name":"GitHub","site_url":null,""" +
+            """"username":"alice","password":"hunter2","created_at":100,"updated_at":200}]}"""
+
+        val payload = json.decodeFromString<ExportPayload>(legacy)
+
+        assertEquals(1, payload.credentials.size)
+        assertEquals(null, payload.credentials.single().group)
     }
 
     private fun credential(name: String, url: String?, user: String, password: String) = Credential(

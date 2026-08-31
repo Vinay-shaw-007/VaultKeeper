@@ -4,8 +4,14 @@ import android.util.Patterns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vaultkeeper.app.domain.model.Credential
+import com.vaultkeeper.app.domain.model.CredentialField
+import com.vaultkeeper.app.domain.model.CredentialGroups
+import com.vaultkeeper.app.domain.model.CredentialMatching
+import com.vaultkeeper.app.domain.model.DuplicateMatch
 import com.vaultkeeper.app.domain.repository.CredentialRepository
 import com.vaultkeeper.app.domain.usecase.AddCredentialUseCase
+import com.vaultkeeper.app.domain.usecase.FindDuplicateCredentialsUseCase
+import com.vaultkeeper.app.domain.usecase.GetCredentialGroupsUseCase
 import com.vaultkeeper.app.domain.usecase.UpdateCredentialUseCase
 import com.vaultkeeper.app.security.PasswordGenerator
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -25,6 +31,10 @@ data class CredentialFormState(
     val siteUrl: String = "",
     val username: String = "",
     val password: String = "",
+    val group: String = "",
+    /** Groups already in the vault, offered in the dropdown so names stop forking by typo. */
+    val availableGroups: List<String> = emptyList(),
+    val duplicatePrompt: DuplicatePrompt? = null,
     val urlError: String? = null,
     val loading: Boolean = false,
     val editing: Boolean = false,
@@ -32,6 +42,25 @@ data class CredentialFormState(
     /** The URL is optional; a blank one is valid, a malformed one is not. */
     val canSave: Boolean
         get() = username.isNotBlank() && password.isNotBlank() && urlError == null
+}
+
+
+/**
+ * What the duplicate dialog needs to explain itself.
+ *
+ * Carries the match rather than a pre-rendered message so the screen can phrase it: which criteria
+ * fired, what an update would change, and whether updating is even on offer.
+ */
+data class DuplicatePrompt(
+    val primary: DuplicateMatch,
+    /** How many further matches were found beyond [primary]; usually zero. */
+    val others: Int,
+    val changes: Set<CredentialField>,
+    val canUpdate: Boolean,
+) {
+    /** Nothing to write: every field already matches the stored credential. */
+    val identical: Boolean
+        get() = changes.isEmpty()
 }
 
 // LEARN: One ViewModel serving both add and edit, distinguished only by whether it was given an id.
@@ -44,7 +73,9 @@ data class CredentialFormState(
 class CredentialFormViewModel @Inject constructor(
     private val repository: CredentialRepository,
     private val addCredential: AddCredentialUseCase,
+    private val findDuplicates: FindDuplicateCredentialsUseCase,
     private val updateCredential: UpdateCredentialUseCase,
+    private val getCredentialGroups: GetCredentialGroupsUseCase,
     private val passwordGenerator: PasswordGenerator,
 ) : ViewModel() {
 
@@ -58,6 +89,21 @@ class CredentialFormViewModel @Inject constructor(
 
     private var editingId: Long? = null
     private var createdAt: Long = 0L
+
+    /** Held across the dialog so the three answers act on exactly what was validated. */
+    private var pendingCandidate: Credential? = null
+
+    // Collected for the whole life of the form rather than while-subscribed, because the dropdown
+    // needs the list the instant it is opened and this ViewModel dies with the screen anyway.
+    // Group names are not secrets -- unlike `credentials` on the list screen, nothing here is
+    // holding decrypted passwords open.
+    init {
+        viewModelScope.launch {
+            getCredentialGroups().collect { groups ->
+                _state.update { it.copy(availableGroups = groups) }
+            }
+        }
+    }
 
     /**
      * Loads an existing credential, or does nothing for the add case.
@@ -77,13 +123,21 @@ class CredentialFormViewModel @Inject constructor(
                 return@launch
             }
             createdAt = existing.createdAtEpochMillis
-            _state.value = CredentialFormState(
-                siteName = existing.siteName,
-                siteUrl = existing.siteUrl.orEmpty(),
-                username = existing.username,
-                password = existing.password,
-                editing = true,
-            )
+            // copy() rather than a fresh CredentialFormState: the groups collector may already have
+            // filled availableGroups, and building a new object from scratch would silently throw
+            // that away and leave the dropdown empty until the next database emission.
+            _state.update {
+                it.copy(
+                    siteName = existing.siteName,
+                    siteUrl = existing.siteUrl.orEmpty(),
+                    username = existing.username,
+                    password = existing.password,
+                    group = existing.group.orEmpty(),
+                    urlError = null,
+                    loading = false,
+                    editing = true,
+                )
+            }
         }
     }
 
@@ -93,33 +147,119 @@ class CredentialFormViewModel @Inject constructor(
 
     fun onPasswordChange(value: String) = _state.update { it.copy(password = value) }
 
+    fun onGroupChange(value: String) = _state.update { it.copy(group = value) }
+
     fun onSiteUrlChange(value: String) = _state.update {
         it.copy(siteUrl = value, urlError = validateUrl(value))
     }
 
     fun onGeneratePassword() = _state.update { it.copy(password = passwordGenerator.generate()) }
 
+
+    /**
+     * Validates, then checks for an existing credential that looks like this one before writing.
+     *
+     * LEARN: The check runs here, on save, rather than live as the user types. A warning that
+     * appears halfway through a username is noise -- the entry is not finished, so it cannot yet be
+     * a duplicate of anything -- and it would run a query per keystroke against an encrypted
+     * database. Save is also the moment the question is actually being asked.
+     */
     fun onSave() {
         val current = _state.value
         if (!current.canSave || current.loading) return
 
         viewModelScope.launch {
             _state.update { it.copy(loading = true) }
-            val credential = Credential(
-                id = editingId ?: Credential.NO_ID,
-                siteName = current.siteName.trim(),
-                siteUrl = current.siteUrl.trim().ifBlank { null },
-                username = current.username.trim(),
-                password = current.password,
-                // Preserved rather than restamped -- the use-case refuses to invent a creation
-                // date, and losing it would corrupt the "oldest updated" ordering.
-                createdAtEpochMillis = createdAt,
-            )
+            val candidate = buildCandidate(current)
 
-            if (editingId == null) addCredential(credential) else updateCredential(credential)
+            val matches = findDuplicates(candidate)
+            if (matches.isEmpty()) {
+                persist(candidate)
+                return@launch
+            }
+
+            pendingCandidate = candidate
+            val primary = matches.first()
+            _state.update {
+                it.copy(
+                    loading = false,
+                    duplicatePrompt = DuplicatePrompt(
+                        primary = primary,
+                        others = matches.size - 1,
+                        changes = CredentialMatching.changedFields(candidate, primary.existing),
+                        // LEARN: Offered on add, withheld on edit, and the asymmetry is not an
+                        // oversight. On add, "update the existing one" is unambiguous: there is one
+                        // stored row and the typed values replace it. While editing row A into
+                        // something that collides with row B, it would mean writing A's content
+                        // over B -- leaving A unchanged and the user's edit unapplied -- or merging
+                        // the two, which silently deletes a credential. This app deletes nothing
+                        // silently (see the undo window and import's merge), so edit gets the
+                        // warning and the choice to proceed, not a destructive shortcut.
+                        canUpdate = editingId == null,
+                    ),
+                )
+            }
+        }
+    }
+
+    /** Write the new credential anyway, duplicate or not -- two similar entries can be legitimate. */
+    fun onSaveAnyway() {
+        val candidate = pendingCandidate ?: return
+        pendingCandidate = null
+        _state.update { it.copy(duplicatePrompt = null, loading = true) }
+
+        viewModelScope.launch { persist(candidate) }
+    }
+
+    /**
+     * Write the typed values onto the credential this one duplicates.
+     *
+     * The matched row's id and creation date are kept, so this is genuinely an update of that
+     * credential rather than a delete and re-add: it stays in place in the list, and "created three
+     * years ago" survives. UpdateCredentialUseCase moves updatedAt forward.
+     */
+    fun onUpdateExisting() {
+        val candidate = pendingCandidate ?: return
+        val existing = _state.value.duplicatePrompt?.primary?.existing ?: return
+        pendingCandidate = null
+        _state.update { it.copy(duplicatePrompt = null, loading = true) }
+
+        viewModelScope.launch {
+            updateCredential(
+                candidate.copy(
+                    id = existing.id,
+                    createdAtEpochMillis = existing.createdAtEpochMillis,
+                ),
+            )
             _saved.emit(Unit)
         }
     }
+
+    /** Back to the form with everything still typed in, so nothing is lost by looking. */
+    fun onDismissDuplicate() {
+        pendingCandidate = null
+        _state.update { it.copy(duplicatePrompt = null, loading = false) }
+    }
+
+    private suspend fun persist(candidate: Credential) {
+        if (editingId == null) addCredential(candidate) else updateCredential(candidate)
+        _saved.emit(Unit)
+    }
+
+    private fun buildCandidate(current: CredentialFormState) = Credential(
+        id = editingId ?: Credential.NO_ID,
+        siteName = current.siteName.trim(),
+        siteUrl = current.siteUrl.trim().ifBlank { null },
+        username = current.username.trim(),
+        password = current.password,
+        // Canonicalised, not merely trimmed: typing "prod" when the vault already holds "Prod"
+        // must join that group rather than fork a second one that renders as a duplicate header.
+        // See CredentialGroups for why this cannot live in the screen.
+        group = CredentialGroups.canonicalise(current.group, current.availableGroups),
+        // Preserved rather than restamped -- the use-case refuses to invent a creation date, and
+        // losing it would corrupt the "oldest updated" ordering.
+        createdAtEpochMillis = createdAt,
+    )
 
     /**
      * Patterns.WEB_URL is the platform's own web-address matcher, so the app agrees with what

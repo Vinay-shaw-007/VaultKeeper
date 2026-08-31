@@ -75,6 +75,18 @@ internal data class ExportedCredential(
     val siteUrl: String? = null,
     val username: String,
     val password: String,
+    /**
+     * LEARN: Optional, with a default, and that is what makes adding it a non-breaking change in
+     * both directions -- which is why FORMAT_VERSION stays at 1 rather than becoming 2.
+     *
+     * Backwards: a file written before groups existed has no `group` key, and the default supplies
+     * null, so every old export still imports. Forwards: a build that predates this field meets an
+     * unknown key and ignores it, because the reader is configured with ignoreUnknownKeys = true --
+     * see the Json block in AesGcmVaultExportCodec, which exists for exactly this case. Bumping the
+     * version would instead make every file written from here unreadable by an older install, for
+     * a field that older install can safely not know about.
+     */
+    val group: String? = null,
     @SerialName("created_at")
     val createdAt: Long,
     @SerialName("updated_at")

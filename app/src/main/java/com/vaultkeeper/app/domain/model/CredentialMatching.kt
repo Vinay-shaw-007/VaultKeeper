@@ -1,0 +1,114 @@
+package com.vaultkeeper.app.domain.model
+
+// LEARN: "Is this the same credential as one I already have?" -- asked in domain rather than in the
+// form, because there are three ways a credential enters this vault (the add screen, the edit
+// screen and import) and a rule that lives in a screen is a rule the other two silently skip. It is
+// the same argument that keeps encryption in the repository and group canonicalisation here.
+//
+// The rule is: the usernames match, AND either the site names match or the URL hosts match.
+//
+// Requiring the username on both branches is what keeps this useful. Two entries for github.com
+// under different usernames are not a duplicate, they are the normal case -- a personal account and
+// a work one. Two entries for the same username on the same site almost always are.
+//
+// Everything is compared case-insensitively and after trimming, because the difference between
+// "Alice" and "alice " is a typing accident, never an intention.
+
+/** One existing credential that a candidate looks like, and what made them look alike. */
+data class DuplicateMatch(
+    val existing: Credential,
+    val matchedOnSiteName: Boolean,
+    val matchedOnHost: Boolean,
+) {
+    /** Two matched criteria beat one; used to put the most convincing match in front of the user. */
+    val strength: Int
+        get() = (if (matchedOnSiteName) 1 else 0) + (if (matchedOnHost) 1 else 0)
+}
+
+/** The fields the dialog can report as differing. UI supplies the labels; this is the vocabulary. */
+enum class CredentialField {
+    SITE_NAME,
+    SITE_URL,
+    USERNAME,
+    PASSWORD,
+    GROUP,
+}
+
+object CredentialMatching {
+
+    /**
+     * Whether [candidate] and [existing] are the same credential by the rule above.
+     *
+     * A blank site name never matches a blank site name, and a missing URL never matches a missing
+     * URL. Absence is not evidence of sameness -- treating it as such would make every unnamed
+     * entry a duplicate of every other one the moment two shared a username.
+     */
+    fun isDuplicate(candidate: Credential, existing: Credential): Boolean =
+        describeMatch(candidate, existing) != null
+
+    /** [isDuplicate], but reporting which criteria fired, for a dialog that has to explain itself. */
+    fun describeMatch(candidate: Credential, existing: Credential): DuplicateMatch? {
+        if (!sameUsername(candidate.username, existing.username)) return null
+
+        val sameName = sameText(candidate.siteName, existing.siteName)
+        val sameHost = sameText(host(candidate.siteUrl), host(existing.siteUrl))
+        if (!sameName && !sameHost) return null
+
+        return DuplicateMatch(
+            existing = existing,
+            matchedOnSiteName = sameName,
+            matchedOnHost = sameHost,
+        )
+    }
+
+    /**
+     * The registrable part of a URL, for comparison only.
+     *
+     * "https://www.github.com/login?next=/" and a bare "github.com" are the same site to a user, so
+     * the scheme, credentials, port, path, query and a leading "www." all come off. Nothing deeper
+     * is stripped, and that restraint is the point: `dev.example.com` and `prod.example.com` must
+     * stay different hosts, or this whole feature would fight the grouping one.
+     *
+     * Hand-parsed rather than via java.net.URI, which returns a null host for the scheme-less
+     * "github.com/login" that users actually type, and throws on input containing a space.
+     * android.util.Patterns is not an option at all here -- domain stays free of Android.
+     */
+    fun host(rawUrl: String?): String? {
+        var value = rawUrl?.trim()?.lowercase().orEmpty()
+        if (value.isEmpty()) return null
+
+        val schemeEnd = value.indexOf("://")
+        if (schemeEnd >= 0) value = value.substring(schemeEnd + 3)
+
+        // Path first, then userinfo: an '@' after the first '/' belongs to the path, not to a
+        // user:password@host prefix, and cutting in the other order would eat the host.
+        value = value.takeWhile { it != '/' && it != '?' && it != '#' }
+
+        val at = value.lastIndexOf('@')
+        if (at >= 0) value = value.substring(at + 1)
+
+        val colon = value.indexOf(':')
+        if (colon >= 0) value = value.substring(0, colon)
+
+        return value.removePrefix("www.").ifBlank { null }
+    }
+
+    /** Which fields differ, so the dialog can say what an update would actually change. */
+    fun changedFields(candidate: Credential, existing: Credential): Set<CredentialField> =
+        buildSet {
+            if (candidate.siteName != existing.siteName) add(CredentialField.SITE_NAME)
+            if (candidate.siteUrl != existing.siteUrl) add(CredentialField.SITE_URL)
+            if (candidate.username != existing.username) add(CredentialField.USERNAME)
+            if (candidate.password != existing.password) add(CredentialField.PASSWORD)
+            if (candidate.group != existing.group) add(CredentialField.GROUP)
+        }
+
+    private fun sameUsername(left: String, right: String): Boolean =
+        left.isNotBlank() && left.trim().equals(right.trim(), ignoreCase = true)
+
+    private fun sameText(left: String?, right: String?): Boolean {
+        val a = left?.trim().orEmpty()
+        val b = right?.trim().orEmpty()
+        return a.isNotEmpty() && a.equals(b, ignoreCase = true)
+    }
+}

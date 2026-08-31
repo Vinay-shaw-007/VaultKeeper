@@ -225,6 +225,7 @@ class AesGcmVaultExportCodec : VaultExportCodec {
         siteUrl = siteUrl,
         username = username,
         password = password,
+        group = group,
         createdAt = createdAtEpochMillis,
         updatedAt = updatedAtEpochMillis,
     )
@@ -236,6 +237,7 @@ class AesGcmVaultExportCodec : VaultExportCodec {
         siteUrl = siteUrl,
         username = username,
         password = password,
+        group = group,
         createdAtEpochMillis = createdAt,
         updatedAtEpochMillis = updatedAt,
     )

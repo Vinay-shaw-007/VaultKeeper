@@ -29,8 +29,17 @@ class FakeCredentialRepository : CredentialRepository {
         list.filter {
             it.siteName.contains(query, ignoreCase = true) ||
                 it.siteUrl.orEmpty().contains(query, ignoreCase = true) ||
-                it.username.contains(query, ignoreCase = true)
+                it.username.contains(query, ignoreCase = true) ||
+                it.group.orEmpty().contains(query, ignoreCase = true)
         }
+    }
+
+    /** Mirrors the DAO's DISTINCT: names only, no blanks, case-insensitively ordered. */
+    override fun observeGroups(): Flow<List<String>> = stored.map { list ->
+        list.mapNotNull { it.group }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .sortedBy { it.lowercase() }
     }
 
     override fun observeById(id: Long): Flow<Credential?> =
@@ -39,6 +48,9 @@ class FakeCredentialRepository : CredentialRepository {
     override suspend fun getById(id: Long): Credential? = stored.value.find { it.id == id }
 
     override suspend fun getAll(): List<Credential> = stored.value
+
+    override suspend fun findByUsername(username: String): List<Credential> =
+        stored.value.filter { it.username.equals(username, ignoreCase = true) }
 
     override suspend fun add(credential: Credential): Long {
         stored.value += credential

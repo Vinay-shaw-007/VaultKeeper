@@ -17,6 +17,21 @@ data class Credential(
     val siteUrl: String? = null,
     val username: String,
     val password: String,
+    /**
+     * The group this credential belongs to, or null for ungrouped.
+     *
+     * LEARN: A plain nullable String, not an id pointing into a groups table, and that choice was
+     * made for the export format. Ids are deliberately dropped when a vault is written to a file
+     * (see ExportPayload) because a row number means nothing on the importing device -- a group id
+     * would be exactly the same kind of number, so a groups table would force import to reconcile
+     * two devices' id spaces before a single credential could land. A name travels as itself.
+     *
+     * The cost is real and accepted: a group exists only as long as something is in it, so there
+     * are no empty groups, and renaming one is an UPDATE across every row that carries the name
+     * rather than an edit to a single row. For grouping a vault by environment that is the cheaper
+     * side of the trade.
+     */
+    val group: String? = null,
     val createdAtEpochMillis: Long = 0L,
     val updatedAtEpochMillis: Long = 0L,
 ) {

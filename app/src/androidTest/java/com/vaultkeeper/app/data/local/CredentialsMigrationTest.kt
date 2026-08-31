@@ -91,7 +91,7 @@ class CredentialsMigrationTest {
     private fun openMigratedDatabase(): VaultDatabase =
         Room.databaseBuilder(context, VaultDatabase::class.java, TEST_DB)
             .openHelperFactory(SupportOpenHelperFactory(PASSPHRASE.toByteArray()))
-            .addMigrations(CredentialsMigration1To2(keystore))
+            .addMigrations(CredentialsMigration1To2(keystore), CredentialsMigration2To3())
             .build()
 
     @Test
@@ -126,6 +126,10 @@ class CredentialsMigrationTest {
         val noUrl = rows.single { it.id == 2L }
         // A null url must stay null rather than becoming "null" or an empty string.
         assertNull(noUrl.siteUrl)
+        // Room ran 1-to-2 and then 2-to-3 in sequence to reach the current version, so these rows
+        // have been through the group column being added: pre-group credentials are ungrouped.
+        assertNull("a credential from version 1 cannot have a group", github.group)
+        assertNull(noUrl.group)
         assertEquals(
             SECOND_PLAINTEXT,
             String(keystore.decrypt(EncryptedPayload.fromBase64String(noUrl.encryptedPassword))),
@@ -134,11 +138,82 @@ class CredentialsMigrationTest {
         database.close()
     }
 
+    /** Writes a database in the exact shape version 2 shipped: encrypted password, no group. */
+    private fun createVersion2Database() {
+        val helper = SupportOpenHelperFactory(PASSPHRASE.toByteArray()).create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(TEST_DB)
+                .callback(object : SupportSQLiteOpenHelper.Callback(2) {
+                    override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                        db.execSQL(CREATE_VERSION_2_TABLE)
+                    }
+
+                    override fun onUpgrade(
+                        db: androidx.sqlite.db.SupportSQLiteDatabase,
+                        oldVersion: Int,
+                        newVersion: Int,
+                    ) = Unit
+                })
+                .build(),
+        )
+
+        helper.writableDatabase.use { db ->
+            db.execSQL(
+                "INSERT INTO credentials " +
+                    "(id, site_name, site_url, username, encrypted_password, created_at, updated_at) VALUES " +
+                    "(1, 'GitHub', 'https://github.com', 'vinaydev', '$STORED_PAYLOAD', 100, 200)," +
+                    "(2, 'No URL', NULL, 'someone', '$STORED_PAYLOAD', 300, 400)"
+            )
+        }
+        helper.close()
+    }
+
+    /**
+     * The 2-to-3 migration, which adds `group_name` and nothing else.
+     *
+     * Worth its own test even though the migration is one statement, because the failure it guards
+     * against is not the SQL being wrong -- it is the SQL disagreeing with CredentialEntity. Room
+     * validates the migrated table against the schema it generates from the entity, so a NOT NULL
+     * or a DEFAULT added here out of tidiness would be caught on this line rather than on a device.
+     */
+    @Test
+    fun migratingFromVersion2AddsTheGroupColumnAndLeavesEveryRowUngrouped() =
+        runBlocking {
+            createVersion2Database()
+
+            val database = openMigratedDatabase()
+            val dao = database.credentialDao()
+            val rows = dao.observeAll().first()
+
+            assertEquals("both rows should survive the migration", 2, rows.size)
+            rows.forEach { assertNull("version 2 had no group to carry across", it.group) }
+
+            // The stored ciphertext is not re-encrypted or otherwise touched: unlike 1-to-2, this
+            // migration transforms no data.
+            assertEquals(STORED_PAYLOAD, rows.single { it.id == 1L }.encryptedPassword)
+
+            // Writing to the new column proves ALTER TABLE produced a real column, not something
+            // Room merely tolerates because nothing ever put a value in it.
+            dao.update(rows.single { it.id == 1L }.copy(group = "Production"))
+            assertEquals(listOf("Production"), dao.observeGroups().first())
+
+            database.close()
+        }
+
     private companion object {
         const val TEST_DB = "migration-test.db"
         const val PASSPHRASE = "migration-test-passphrase"
         const val PLAINTEXT = "plaintext-from-version-1"
         const val SECOND_PLAINTEXT = "second-secret"
+
+        /** Stands in for a Keystore payload; 2-to-3 never reads it, so it need not decrypt. */
+        const val STORED_PAYLOAD = "payload-written-by-version-2"
+
+        /** Verbatim from app/schemas/...VaultDatabase/2.json, the schema version 2 exported. */
+        const val CREATE_VERSION_2_TABLE = "CREATE TABLE IF NOT EXISTS `credentials` " +
+            "(`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `site_name` TEXT NOT NULL, " +
+            "`site_url` TEXT, `username` TEXT NOT NULL, `encrypted_password` TEXT NOT NULL, " +
+            "`created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL)"
 
         /** Verbatim from app/schemas/...VaultDatabase/1.json, the schema version 1 exported. */
         const val CREATE_VERSION_1_TABLE = "CREATE TABLE IF NOT EXISTS `credentials` " +

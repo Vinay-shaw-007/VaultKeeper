@@ -36,8 +36,16 @@ class CredentialRepositoryImplTest {
             list.filter {
                 it.siteName.contains(query, ignoreCase = true) ||
                     it.siteUrl.orEmpty().contains(query, ignoreCase = true) ||
-                    it.username.contains(query, ignoreCase = true)
+                    it.username.contains(query, ignoreCase = true) ||
+                    it.group.orEmpty().contains(query, ignoreCase = true)
             }
+        }
+
+        override fun observeGroups(): Flow<List<String>> = rows.map { list ->
+            list.mapNotNull { it.group }
+                .filter { it.isNotEmpty() }
+                .distinct()
+                .sortedBy { it.lowercase() }
         }
 
         override fun observeById(id: Long): Flow<CredentialEntity?> =
@@ -47,6 +55,9 @@ class CredentialRepositoryImplTest {
 
         override suspend fun getAll(): List<CredentialEntity> =
             rows.value.sortedBy { it.siteName.lowercase() }
+
+        override suspend fun findByUsername(username: String): List<CredentialEntity> =
+            rows.value.filter { it.username.equals(username, ignoreCase = true) }
 
         override suspend fun insert(entity: CredentialEntity): Long {
             val id = nextId++

@@ -6,6 +6,8 @@ import com.vaultkeeper.app.domain.repository.CredentialRepository
 import com.vaultkeeper.app.domain.usecase.AddCredentialUseCase
 import com.vaultkeeper.app.domain.usecase.DeleteCredentialUseCase
 import com.vaultkeeper.app.domain.usecase.ExportVaultUseCase
+import com.vaultkeeper.app.domain.usecase.FindDuplicateCredentialsUseCase
+import com.vaultkeeper.app.domain.usecase.GetCredentialGroupsUseCase
 import com.vaultkeeper.app.domain.usecase.GetCredentialsUseCase
 import com.vaultkeeper.app.domain.usecase.ImportVaultUseCase
 import com.vaultkeeper.app.domain.usecase.SearchCredentialsUseCase
@@ -30,12 +32,22 @@ object DomainModule {
         GetCredentialsUseCase(repository)
 
     @Provides
+    fun provideGetCredentialGroupsUseCase(
+        repository: CredentialRepository,
+    ): GetCredentialGroupsUseCase = GetCredentialGroupsUseCase(repository)
+
+    @Provides
     fun provideAddCredentialUseCase(repository: CredentialRepository): AddCredentialUseCase =
         AddCredentialUseCase(repository)
 
     @Provides
     fun provideUpdateCredentialUseCase(repository: CredentialRepository): UpdateCredentialUseCase =
         UpdateCredentialUseCase(repository)
+
+    @Provides
+    fun provideFindDuplicateCredentialsUseCase(
+        repository: CredentialRepository,
+    ): FindDuplicateCredentialsUseCase = FindDuplicateCredentialsUseCase(repository)
 
     @Provides
     fun provideDeleteCredentialUseCase(repository: CredentialRepository): DeleteCredentialUseCase =

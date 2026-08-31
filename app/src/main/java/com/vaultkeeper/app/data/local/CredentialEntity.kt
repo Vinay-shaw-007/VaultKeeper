@@ -25,6 +25,11 @@ data class CredentialEntity(
     val username: String,
     @ColumnInfo(name = "encrypted_password")
     val encryptedPassword: String,
+    // `group` is a reserved word in SQL, so the column cannot share the field's name without
+    // quoting it at every use site -- including inside the migration's raw SQL, where a missed
+    // backtick is a syntax error found at runtime on a user's device. `group_name` sidesteps it.
+    @ColumnInfo(name = "group_name")
+    val group: String?,
     @ColumnInfo(name = "created_at")
     val createdAt: Long,
     @ColumnInfo(name = "updated_at")

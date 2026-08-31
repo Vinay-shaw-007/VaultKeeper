@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import com.vaultkeeper.app.data.local.CredentialDao
 import com.vaultkeeper.app.data.local.CredentialsMigration1To2
+import com.vaultkeeper.app.data.local.CredentialsMigration2To3
 import com.vaultkeeper.app.data.local.VaultDatabase
 import com.vaultkeeper.app.security.KeystoreManager
 import com.vaultkeeper.app.security.VaultSession
@@ -49,8 +50,12 @@ object DatabaseModule {
             // No destructive fallback. Every schema change from here needs a Migration listed
             // here, and a missing one now fails loudly at open time instead of silently emptying
             // the vault. CredentialsMigration1To2 needs the Keystore because version 1 stored
-            // passwords in plaintext and version 2 stores them encrypted.
-            .addMigrations(CredentialsMigration1To2(keystoreManager))
+            // passwords in plaintext and version 2 stores them encrypted; 2To3 needs nothing
+            // beyond SQL, because adding group_name transforms no data that already exists.
+            .addMigrations(
+                CredentialsMigration1To2(keystoreManager),
+                CredentialsMigration2To3(),
+            )
             .build()
     }
 

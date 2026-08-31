@@ -12,13 +12,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +31,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
@@ -71,8 +76,10 @@ fun CredentialListScreen(
     viewModel: CredentialListViewModel = hiltViewModel(),
 ) {
     val credentials by viewModel.credentials.collectAsStateWithLifecycle()
+    val sections by viewModel.sections.collectAsStateWithLifecycle()
+    val groups by viewModel.groups.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
-    val sortOrder by viewModel.sortOrder.collectAsStateWithLifecycle()
+    val options by viewModel.options.collectAsStateWithLifecycle()
     val pendingDeletion by viewModel.pendingDeletion.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -167,10 +174,23 @@ fun CredentialListScreen(
                                         sortMenuOpen = false
                                     },
                                     trailingIcon = {
-                                        if (order == sortOrder) Text("✓")
+                                        if (order == options.sortOrder) Text("✓")
                                     },
                                 )
                             }
+                            // Grouping shares the sort menu rather than claiming a fourth icon in
+                            // a bar that is already full: both answer "how is this list arranged".
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text("Show groups") },
+                                onClick = {
+                                    viewModel.onGroupedChange(!options.grouped)
+                                    sortMenuOpen = false
+                                },
+                                trailingIcon = {
+                                    if (options.grouped) Text("✓")
+                                },
+                            )
                         }
                     }
                     IconButton(onClick = onOpenBackup) {
@@ -191,31 +211,168 @@ fun CredentialListScreen(
             }
         },
     ) { innerPadding ->
-        if (credentials.isEmpty()) {
-            EmptyState(searching = searchQuery.isNotBlank(), modifier = Modifier.padding(innerPadding))
-        } else {
-            LazyColumn(
-                contentPadding = PaddingValues(
-                    top = innerPadding.calculateTopPadding() + 8.dp,
-                    bottom = innerPadding.calculateBottomPadding() + 88.dp,
-                    start = 16.dp,
-                    end = 16.dp,
-                ),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(credentials, key = { it.id }) { credential ->
-                    SwipeableCredentialRow(
-                        credential = credential,
-                        now = now,
-                        revealed = revealedId == credential.id,
-                        onToggleReveal = {
-                            revealedId = if (revealedId == credential.id) null else credential.id
-                        },
-                        onOpen = { onOpenCredential(credential.id) },
-                        onDelete = { viewModel.requestDelete(credential) },
-                    )
+        Column(modifier = Modifier.padding(top = innerPadding.calculateTopPadding())) {
+            // Only once the vault actually holds a group: a chip row reading "All" and nothing else
+            // is a control that cannot do anything, taking height from the list to say so.
+            if (groups.isNotEmpty()) {
+                GroupFilterRow(
+                    groups = groups,
+                    selected = options.filter,
+                    onSelect = viewModel::onGroupFilterChange,
+                )
+            }
+
+            if (credentials.isEmpty()) {
+                EmptyState(
+                    filtered = searchQuery.isNotBlank() || options.filter != GroupFilter.All,
+                )
+            } else {
+                LazyColumn(
+                    contentPadding = PaddingValues(
+                        top = 8.dp,
+                        bottom = innerPadding.calculateBottomPadding() + 88.dp,
+                        start = 16.dp,
+                        end = 16.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val row: @Composable (Credential) -> Unit = { credential ->
+                        SwipeableCredentialRow(
+                            credential = credential,
+                            now = now,
+                            // The badge is redundant under a header that already says the group,
+                            // so it appears only in the flat list.
+                            showGroup = !options.grouped,
+                            revealed = revealedId == credential.id,
+                            onToggleReveal = {
+                                revealedId = if (revealedId == credential.id) null else credential.id
+                            },
+                            onOpen = { onOpenCredential(credential.id) },
+                            onDelete = { viewModel.requestDelete(credential) },
+                        )
+                    }
+
+                    if (options.grouped) {
+                        sections.forEach { section ->
+                            groupSection(section = section, row = row)
+                        }
+                    } else {
+                        items(credentials, key = { it.id }) { credential -> row(credential) }
+                    }
                 }
             }
+        }
+    }
+}
+
+/**
+ * One group header plus its rows.
+ *
+ * LEARN: An extension on LazyListScope rather than a @Composable, because a LazyColumn's children
+ * are not composables -- they are entries added to a scope, and only the ones near the viewport are
+ * ever composed. Wrapping a section in a Column composable would defeat that: every row in every
+ * group would compose at once, decrypting the whole vault to draw ten visible rows.
+ *
+ * LEARN: The lambda takes an index it ignores, and that `_ ->` is load-bearing. The stickyHeader
+ * overload whose content takes no argument is deprecated in Compose foundation 1.12.0 ("Please use
+ * the overload with indexing capabilities"), so writing the obvious `stickyHeader { ... }` compiles
+ * with a warning -- and this project treats a new build warning as a regression.
+ *
+ * Keys are prefixed rather than passed through raw. Lazy list keys must be unique across the whole
+ * list, and a group named the same as nothing else still has to not collide with the ungrouped
+ * header; "g:" and "u:" make that structural instead of probable.
+ */
+private fun LazyListScope.groupSection(
+    section: CredentialSection,
+    row: @Composable (Credential) -> Unit,
+) {
+    stickyHeader(key = section.group?.let { "g:$it" } ?: "u:") { _ ->
+        GroupHeader(
+            title = section.group ?: "Ungrouped",
+            count = section.credentials.size,
+        )
+    }
+    items(section.credentials, key = { it.id }) { credential -> row(credential) }
+}
+
+@Composable
+private fun GroupHeader(title: String, count: Int) {
+    // Opaque, not transparent: a stuck header has rows scrolling underneath it, and a see-through
+    // one turns into unreadable overlapping text at exactly the moment it is doing its job.
+    Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = count.toString(),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/**
+ * The chip row: All, one chip per group, then Ungrouped.
+ *
+ * A LazyRow because a vault with a dozen environments would otherwise push the later chips off the
+ * screen with no way to reach them.
+ */
+@Composable
+private fun GroupFilterRow(
+    groups: List<String>,
+    selected: GroupFilter,
+    onSelect: (GroupFilter) -> Unit,
+) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item {
+            FilterChip(
+                selected = selected == GroupFilter.All,
+                onClick = { onSelect(GroupFilter.All) },
+                label = { Text("All") },
+            )
+        }
+        items(groups, key = { it }) { group ->
+            FilterChip(
+                selected = selected == GroupFilter.Named(group),
+                // Selecting the chip that is already selected clears the filter, so getting back
+                // to the whole vault never depends on finding the All chip again.
+                onClick = {
+                    onSelect(
+                        if (selected == GroupFilter.Named(group)) {
+                            GroupFilter.All
+                        } else {
+                            GroupFilter.Named(group)
+                        },
+                    )
+                },
+                label = { Text(group) },
+            )
+        }
+        item {
+            FilterChip(
+                selected = selected == GroupFilter.Ungrouped,
+                onClick = {
+                    onSelect(
+                        if (selected == GroupFilter.Ungrouped) {
+                            GroupFilter.All
+                        } else {
+                            GroupFilter.Ungrouped
+                        },
+                    )
+                },
+                label = { Text("Ungrouped") },
+            )
         }
     }
 }
@@ -248,6 +405,7 @@ private fun SearchField(
 private fun SwipeableCredentialRow(
     credential: Credential,
     now: Long,
+    showGroup: Boolean,
     revealed: Boolean,
     onToggleReveal: () -> Unit,
     onOpen: () -> Unit,
@@ -286,6 +444,7 @@ private fun SwipeableCredentialRow(
         CredentialCard(
             credential = credential,
             now = now,
+            showGroup = showGroup,
             revealed = revealed,
             onToggleReveal = onToggleReveal,
             onOpen = onOpen,
@@ -297,6 +456,7 @@ private fun SwipeableCredentialRow(
 private fun CredentialCard(
     credential: Credential,
     now: Long,
+    showGroup: Boolean,
     revealed: Boolean,
     onToggleReveal: () -> Unit,
     onOpen: () -> Unit,
@@ -307,10 +467,16 @@ private fun CredentialCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = credential.displayName,
-                    style = MaterialTheme.typography.titleMedium,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = credential.displayName,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    val group = credential.group
+                    if (showGroup && group != null) {
+                        GroupBadge(group = group)
+                    }
+                }
                 Text(
                     text = credential.username,
                     style = MaterialTheme.typography.bodyMedium,
@@ -343,10 +509,26 @@ private fun CredentialCard(
 }
 
 @Composable
-private fun EmptyState(searching: Boolean, modifier: Modifier = Modifier) {
+private fun GroupBadge(group: String) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        shape = MaterialTheme.shapes.small,
+        modifier = Modifier.padding(start = 8.dp),
+    ) {
+        Text(
+            text = group,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+        )
+    }
+}
+
+@Composable
+private fun EmptyState(filtered: Boolean, modifier: Modifier = Modifier) {
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Text(
-            text = if (searching) "No matches" else "No credentials yet.\nTap + to add one.",
+            text = if (filtered) "No matches" else "No credentials yet.\nTap + to add one.",
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -379,8 +561,10 @@ private fun CredentialCardPreview() {
                 siteUrl = "https://github.com",
                 username = "vinay@example.com",
                 password = "s3cr3t-p4ssw0rd",
+                group = "Production",
                 updatedAtEpochMillis = System.currentTimeMillis() - 3 * DateUtils.DAY_IN_MILLIS,
             ),
+            showGroup = true,
             revealed = false,
             onToggleReveal = {},
             onOpen = {},

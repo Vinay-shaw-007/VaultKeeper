@@ -54,6 +54,7 @@ class VaultDatabaseEncryptionTest {
                 siteUrl = null,
                 username = "vault@example.com",
                 encryptedPassword = "stored-payload",
+                group = "Production",
                 createdAt = 1_000L,
                 updatedAt = 1_000L,
             )
@@ -62,6 +63,7 @@ class VaultDatabaseEncryptionTest {
 
         assertEquals("Round trip", loaded?.siteName)
         assertEquals("stored-payload", loaded?.encryptedPassword)
+        assertEquals("Production", loaded?.group)
 
         dao.deleteById(id)
         database.close()

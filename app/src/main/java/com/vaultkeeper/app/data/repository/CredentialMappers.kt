@@ -28,6 +28,7 @@ internal fun CredentialEntity.toDomain(keystore: KeystoreManager): Credential = 
     siteUrl = siteUrl,
     username = username,
     password = String(keystore.decrypt(EncryptedPayload.fromBase64String(encryptedPassword))),
+    group = group,
     createdAtEpochMillis = createdAt,
     updatedAtEpochMillis = updatedAt,
 )
@@ -45,6 +46,7 @@ internal fun Credential.toEntity(keystore: KeystoreManager): CredentialEntity = 
     siteUrl = siteUrl,
     username = username,
     encryptedPassword = keystore.encrypt(password.toByteArray()).toBase64String(),
+    group = group,
     createdAt = createdAtEpochMillis,
     updatedAt = updatedAtEpochMillis,
 )

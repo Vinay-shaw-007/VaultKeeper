@@ -83,3 +83,22 @@ class CredentialsMigration1To2(
         const val COLUMN_UPDATED_AT = 6
     }
 }
+
+// LEARN: The other kind of migration, and the contrast with the one above is the lesson. Version 3
+// adds `group_name`, which is a pure schema change: no existing value has to be read, rewritten or
+// re-encrypted, so there is no KeystoreManager here and nothing that could half-apply.
+//
+// ADD COLUMN is the one ALTER SQLite has always supported portably, which is why this is a single
+// statement while 1-to-2 had to build a new table, copy every row through Kotlin, drop the old one
+// and rename. Adding a column is cheap; renaming or dropping one is not.
+//
+// The column is nullable with no DEFAULT, and that is what "every existing credential is
+// ungrouped" means in SQL. It also has to match CredentialEntity exactly -- a NOT NULL here, or a
+// DEFAULT '' to avoid nulls, would leave Room comparing this table against a schema that permits
+// null and refusing to open the database on the next launch.
+class CredentialsMigration2To3 : Migration(2, 3) {
+
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `credentials` ADD COLUMN `group_name` TEXT")
+    }
+}
