@@ -30,16 +30,8 @@ class FakeCredentialRepository : CredentialRepository {
             it.siteName.contains(query, ignoreCase = true) ||
                 it.siteUrl.orEmpty().contains(query, ignoreCase = true) ||
                 it.username.contains(query, ignoreCase = true) ||
-                it.group.orEmpty().contains(query, ignoreCase = true)
+                it.group?.name.orEmpty().contains(query, ignoreCase = true)
         }
-    }
-
-    /** Mirrors the DAO's DISTINCT: names only, no blanks, case-insensitively ordered. */
-    override fun observeGroups(): Flow<List<String>> = stored.map { list ->
-        list.mapNotNull { it.group }
-            .filter { it.isNotEmpty() }
-            .distinct()
-            .sortedBy { it.lowercase() }
     }
 
     override fun observeById(id: Long): Flow<Credential?> =

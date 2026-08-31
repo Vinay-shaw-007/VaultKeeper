@@ -3,6 +3,7 @@ package com.vaultkeeper.app.presentation.credential.list
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vaultkeeper.app.domain.model.Credential
+import com.vaultkeeper.app.domain.model.CredentialGroup
 import com.vaultkeeper.app.domain.usecase.DeleteCredentialUseCase
 import com.vaultkeeper.app.domain.usecase.GetCredentialGroupsUseCase
 import com.vaultkeeper.app.domain.usecase.SearchCredentialsUseCase
@@ -53,12 +54,13 @@ sealed interface GroupFilter {
 
     data object Ungrouped : GroupFilter
 
-    data class Named(val name: String) : GroupFilter
+    /** Identified by id, not name, so a rename cannot silently empty the filtered list. */
+    data class InGroup(val groupId: Long) : GroupFilter
 
     fun matches(credential: Credential): Boolean = when (this) {
         All -> true
         Ungrouped -> credential.group == null
-        is Named -> credential.group.equals(name, ignoreCase = true)
+        is InGroup -> credential.group?.id == groupId
     }
 }
 
@@ -86,9 +88,24 @@ data class ListOptions(
  * different section from the rows that have no group at all.
  */
 data class CredentialSection(
-    val group: String?,
+    val group: CredentialGroup?,
     val credentials: List<Credential>,
-)
+) {
+
+    /**
+     * Identifies this section across recompositions and emissions.
+     *
+     * Prefixed because a group id is a number a credential id could equally be, so the header for
+     * group 7 must not collide with the row for credential 7 in a lazy list's keys -- and the same
+     * string is what the collapsed set holds, so collapsing survives a rename.
+     */
+    val key: String
+        get() = group?.let { "g:${it.id}" } ?: UNGROUPED_KEY
+
+    companion object {
+        const val UNGROUPED_KEY: String = "u:"
+    }
+}
 
 // LEARN: What combine() does and why it beats reloading by hand. combine() takes several Flows and
 // produces a new one that re-emits whenever *any* input changes, always pairing the latest value
@@ -138,10 +155,10 @@ class CredentialListViewModel @Inject constructor(
      * watching. A collector in init would hold a database subscription open for the whole life of
      * the ViewModel and quietly defeat the WhileSubscribed below.
      */
-    val groups: StateFlow<List<String>> = getCredentialGroups()
+    val groups: StateFlow<List<CredentialGroup>> = getCredentialGroups()
         .onEach { available ->
             val filter = _options.value.filter
-            if (filter is GroupFilter.Named && available.none { it.equals(filter.name, true) }) {
+            if (filter is GroupFilter.InGroup && available.none { it.id == filter.groupId }) {
                 _options.update { it.copy(filter = GroupFilter.All) }
             }
         }
@@ -184,13 +201,35 @@ class CredentialListViewModel @Inject constructor(
         .map { rows ->
             rows.groupBy { it.group }
                 .map { (group, grouped) -> CredentialSection(group, grouped) }
-                .sortedWith(compareBy(nullsLast(String.CASE_INSENSITIVE_ORDER)) { it.group })
+                .sortedWith(compareBy(nullsLast(String.CASE_INSENSITIVE_ORDER)) { it.group?.name })
         }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(CACHE_TIMEOUT_MILLIS),
             initialValue = emptyList(),
         )
+
+
+    /**
+     * Sections the user has collapsed, by [CredentialSection.key].
+     *
+     * LEARN: In the ViewModel rather than the screen's `remember`, unlike the revealed-password id
+     * next to it, because the two have opposite lifetimes on purpose. A revealed password *should*
+     * die with the composable. A collapsed group is a filing preference: it has to survive a
+     * rotation, and coming back from the detail screen to find every group expanded again is the
+     * kind of small betrayal that makes a list feel unreliable.
+     *
+     * Keys, not ids, so the ungrouped bucket collapses like any other section without needing a
+     * sentinel id that some future query could collide with.
+     */
+    private val _collapsedSections = MutableStateFlow<Set<String>>(emptySet())
+    val collapsedSections: StateFlow<Set<String>> = _collapsedSections.asStateFlow()
+
+    fun onToggleSection(key: String) {
+        _collapsedSections.update { current ->
+            if (key in current) current - key else current + key
+        }
+    }
 
     fun onSearchQueryChange(query: String) {
         _searchQuery.value = query

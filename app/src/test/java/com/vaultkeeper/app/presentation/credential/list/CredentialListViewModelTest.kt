@@ -1,7 +1,9 @@
 package com.vaultkeeper.app.presentation.credential.list
 
 import com.vaultkeeper.app.domain.model.Credential
+import com.vaultkeeper.app.domain.model.CredentialGroup
 import com.vaultkeeper.app.domain.repository.FakeCredentialRepository
+import com.vaultkeeper.app.domain.repository.FakeGroupRepository
 import com.vaultkeeper.app.domain.usecase.DeleteCredentialUseCase
 import com.vaultkeeper.app.domain.usecase.GetCredentialGroupsUseCase
 import com.vaultkeeper.app.domain.usecase.SearchCredentialsUseCase
@@ -29,13 +31,18 @@ class CredentialListViewModelTest {
 
     private val dispatcher = StandardTestDispatcher()
     private val repository = FakeCredentialRepository()
+    private val groupRepository = FakeGroupRepository()
+
+    private val production = CredentialGroup(id = 1, name = "Production")
+    private val development = CredentialGroup(id = 2, name = "Development")
 
     @Before
     fun setUp() {
         Dispatchers.setMain(dispatcher)
+        groupRepository.stored.value = listOf(production, development)
         repository.stored.value = listOf(
-            credential(id = 1, siteName = "Bank", username = "alice", updatedAt = 300L, group = "Production"),
-            credential(id = 2, siteName = "apple", username = "bob", updatedAt = 100L, group = "Development"),
+            credential(id = 1, siteName = "Bank", username = "alice", updatedAt = 300L, group = production),
+            credential(id = 2, siteName = "apple", username = "bob", updatedAt = 100L, group = development),
             credential(id = 3, siteName = "Carrier", username = "carol", updatedAt = 200L),
         )
     }
@@ -50,7 +57,7 @@ class CredentialListViewModelTest {
         siteName: String,
         username: String,
         updatedAt: Long,
-        group: String? = null,
+        group: CredentialGroup? = null,
     ) = Credential(
         id = id,
         siteName = siteName,
@@ -64,7 +71,7 @@ class CredentialListViewModelTest {
 
     private fun viewModel() = CredentialListViewModel(
         searchCredentials = SearchCredentialsUseCase(repository),
-        getCredentialGroups = GetCredentialGroupsUseCase(repository),
+        getCredentialGroups = GetCredentialGroupsUseCase(groupRepository),
         deleteCredential = DeleteCredentialUseCase(repository),
     )
 
@@ -215,30 +222,41 @@ class CredentialListViewModelTest {
     }
 
     @Test
-    fun `groups lists every name in use and nothing for the ungrouped rows`() =
+    fun `groups comes from the group repository, not from what credentials mention`() =
         runTest(dispatcher) {
+            // Including one nothing is filed under: an empty group is still a group, which is the
+            // whole reason it is a row rather than a name repeated on credentials.
+            groupRepository.stored.value += CredentialGroup(id = 3, name = "Archive")
             val viewModel = collectingAll(viewModel())
 
-            assertEquals(listOf("Development", "Production"), viewModel.groups.value)
+            assertEquals(
+                listOf("Archive", "Development", "Production"),
+                viewModel.groups.value.map { it.name },
+            )
         }
 
     @Test
     fun `filtering by a group narrows the list to that group`() = runTest(dispatcher) {
         val viewModel = collectingAll(viewModel())
 
-        viewModel.onGroupFilterChange(GroupFilter.Named("Production"))
+        viewModel.onGroupFilterChange(GroupFilter.InGroup(production.id))
         runCurrent()
 
         assertEquals(listOf(1L), viewModel.credentials.value.map { it.id })
     }
 
     @Test
-    fun `the group filter matches case-insensitively`() = runTest(dispatcher) {
+    fun `the filter survives the group being renamed`() = runTest(dispatcher) {
         val viewModel = collectingAll(viewModel())
 
-        viewModel.onGroupFilterChange(GroupFilter.Named("production"))
+        viewModel.onGroupFilterChange(GroupFilter.InGroup(production.id))
+        runCurrent()
+        groupRepository.rename(production.id, "Live")
         runCurrent()
 
+        // The reason the filter holds an id and not a name: renaming a group on the manage screen
+        // must not silently empty the list behind it.
+        assertEquals(GroupFilter.InGroup(production.id), viewModel.options.value.filter)
         assertEquals(listOf(1L), viewModel.credentials.value.map { it.id })
     }
 
@@ -257,7 +275,7 @@ class CredentialListViewModelTest {
     fun `the group filter and the search box narrow together`() = runTest(dispatcher) {
         val viewModel = collectingAll(viewModel())
 
-        viewModel.onGroupFilterChange(GroupFilter.Named("Production"))
+        viewModel.onGroupFilterChange(GroupFilter.InGroup(production.id))
         viewModel.onSearchQueryChange("bob")
         runCurrent()
 
@@ -271,7 +289,7 @@ class CredentialListViewModelTest {
 
         assertEquals(
             listOf("Development", "Production", null),
-            viewModel.sections.value.map { it.group },
+            viewModel.sections.value.map { it.group?.name },
         )
     }
 
@@ -282,34 +300,53 @@ class CredentialListViewModelTest {
             siteName = "Zoo",
             username = "dave",
             updatedAt = 400L,
-            group = "Production",
+            group = production,
         )
         val viewModel = collectingAll(viewModel())
 
         viewModel.onSortOrderChange(SortOrder.NAME_DESC)
         runCurrent()
 
-        val production = viewModel.sections.value.single { it.group == "Production" }
-        assertEquals(listOf("Zoo", "Bank"), production.credentials.map { it.siteName })
+        val section = viewModel.sections.value.single { it.group?.id == production.id }
+        assertEquals(listOf("Zoo", "Bank"), section.credentials.map { it.siteName })
     }
 
     @Test
-    fun `a filter whose group disappears falls back to All`() = runTest(dispatcher) {
+    fun `a filter whose group is deleted falls back to All`() = runTest(dispatcher) {
         val viewModel = collectingAll(viewModel())
 
-        viewModel.onGroupFilterChange(GroupFilter.Named("Production"))
+        viewModel.onGroupFilterChange(GroupFilter.InGroup(production.id))
         runCurrent()
         assertEquals(listOf(1L), viewModel.credentials.value.map { it.id })
 
-        // The last Production credential is re-filed elsewhere, so the group ceases to exist.
-        // Without the reconciliation this leaves an empty list filtered by a chip that is no
-        // longer drawn -- a screen with no way back to the rest of the vault.
-        repository.stored.value = repository.stored.value.map {
-            if (it.id == 1L) it.copy(group = null) else it
-        }
+        // Deleted on the manage screen while this list sits behind it. Without the reconciliation
+        // the user is left looking at an empty list filtered by a chip that is no longer drawn.
+        groupRepository.delete(production.id)
         runCurrent()
 
         assertEquals(GroupFilter.All, viewModel.options.value.filter)
-        assertEquals(3, viewModel.credentials.value.size)
+    }
+
+    @Test
+    fun `toggling a section collapses it and toggling again restores it`() = runTest(dispatcher) {
+        val viewModel = collectingAll(viewModel())
+        val key = viewModel.sections.value.first { it.group != null }.key
+
+        viewModel.onToggleSection(key)
+        assertEquals(setOf(key), viewModel.collapsedSections.value)
+
+        viewModel.onToggleSection(key)
+        assertEquals(emptySet<String>(), viewModel.collapsedSections.value)
+    }
+
+    @Test
+    fun `the ungrouped bucket collapses like any other section`() = runTest(dispatcher) {
+        val viewModel = collectingAll(viewModel())
+
+        // It has no group and therefore no id, which is why the collapsed set is keyed by the
+        // section's key rather than by a group id plus a sentinel for "none".
+        viewModel.onToggleSection(CredentialSection.UNGROUPED_KEY)
+
+        assertEquals(setOf("u:"), viewModel.collapsedSections.value)
     }
 }

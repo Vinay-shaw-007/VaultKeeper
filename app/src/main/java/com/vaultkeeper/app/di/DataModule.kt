@@ -1,8 +1,11 @@
 package com.vaultkeeper.app.di
 
 import com.vaultkeeper.app.data.local.CredentialDao
+import com.vaultkeeper.app.data.local.GroupDao
 import com.vaultkeeper.app.data.repository.CredentialRepositoryImpl
+import com.vaultkeeper.app.data.repository.GroupRepositoryImpl
 import com.vaultkeeper.app.domain.repository.CredentialRepository
+import com.vaultkeeper.app.domain.repository.GroupRepository
 import com.vaultkeeper.app.security.KeystoreManager
 import dagger.Module
 import dagger.Provides
@@ -25,4 +28,9 @@ object DataModule {
         dao: CredentialDao,
         keystore: KeystoreManager,
     ): CredentialRepository = CredentialRepositoryImpl(dao, keystore)
+
+    // No KeystoreManager: managing groups never needs the vault key. See GroupRepositoryImpl.
+    @Provides
+    @Singleton
+    fun provideGroupRepository(dao: GroupDao): GroupRepository = GroupRepositoryImpl(dao)
 }

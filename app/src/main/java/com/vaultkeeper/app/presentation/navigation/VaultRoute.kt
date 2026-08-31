@@ -29,6 +29,15 @@ object VaultRoute {
      */
     const val BACKUP: String = "backup"
 
+    /**
+     * Managing groups. Reachable only from LIST, so it too sits behind the unlock.
+     *
+     * It holds no passwords -- a group is a name and a count -- but the count alone leaks how much
+     * is in the vault, and there is no reason for any destination in this app to be reachable
+     * before the vault is open.
+     */
+    const val GROUPS: String = "groups"
+
     fun edit(id: Long): String = "edit/$id"
 
     fun detail(id: Long): String = "detail/$id"

@@ -18,20 +18,19 @@ data class Credential(
     val username: String,
     val password: String,
     /**
-     * The group this credential belongs to, or null for ungrouped.
+     * The group this credential is filed under, or null for ungrouped.
      *
-     * LEARN: A plain nullable String, not an id pointing into a groups table, and that choice was
-     * made for the export format. Ids are deliberately dropped when a vault is written to a file
-     * (see ExportPayload) because a row number means nothing on the importing device -- a group id
-     * would be exactly the same kind of number, so a groups table would force import to reconcile
-     * two devices' id spaces before a single credential could land. A name travels as itself.
+     * LEARN: The whole group, not just its id, because four separate places -- the section headers,
+     * the card badge, the detail row and the export writer -- all need its *name*, and resolving an
+     * id against a separately observed list in each of them is four chances to get it wrong. The
+     * data layer joins it on once instead.
      *
-     * The cost is real and accepted: a group exists only as long as something is in it, so there
-     * are no empty groups, and renaming one is an UPDATE across every row that carries the name
-     * rather than an edit to a single row. For grouping a vault by environment that is the cheaper
-     * side of the trade.
+     * Only the id is written back. A credential cannot create a group by carrying an unsaved one:
+     * groups are made on the manage screen, and the write path takes `group?.id` and ignores the
+     * name entirely. That is deliberate -- it is what stops the old behaviour, where typing a name
+     * into the credential form quietly invented a group, from coming back through another door.
      */
-    val group: String? = null,
+    val group: CredentialGroup? = null,
     val createdAtEpochMillis: Long = 0L,
     val updatedAtEpochMillis: Long = 0L,
 ) {

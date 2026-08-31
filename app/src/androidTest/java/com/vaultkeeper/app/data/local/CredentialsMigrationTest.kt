@@ -88,10 +88,46 @@ class CredentialsMigrationTest {
         helper.close()
     }
 
+    /** Writes a database in the exact shape version 3 shipped: a group *name* on each credential. */
+    private fun createVersion3Database() {
+        val helper = SupportOpenHelperFactory(PASSPHRASE.toByteArray()).create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(TEST_DB)
+                .callback(object : SupportSQLiteOpenHelper.Callback(3) {
+                    override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                        db.execSQL(CREATE_VERSION_3_TABLE)
+                    }
+
+                    override fun onUpgrade(
+                        db: androidx.sqlite.db.SupportSQLiteDatabase,
+                        oldVersion: Int,
+                        newVersion: Int,
+                    ) = Unit
+                })
+                .build(),
+        )
+
+        helper.writableDatabase.use { db ->
+            db.execSQL(
+                "INSERT INTO credentials " +
+                    "(id, site_name, site_url, username, encrypted_password, group_name, " +
+                    "created_at, updated_at) VALUES " +
+                    "(1, 'Mail', NULL, 'a', '$STORED_PAYLOAD', 'Work', 100, 200)," +
+                    "(2, 'Chat', NULL, 'b', '$STORED_PAYLOAD', 'Work', 300, 400)," +
+                    "(3, 'Bank', NULL, 'c', '$STORED_PAYLOAD', 'Personal', 500, 600)"
+            )
+        }
+        helper.close()
+    }
+
     private fun openMigratedDatabase(): VaultDatabase =
         Room.databaseBuilder(context, VaultDatabase::class.java, TEST_DB)
             .openHelperFactory(SupportOpenHelperFactory(PASSPHRASE.toByteArray()))
-            .addMigrations(CredentialsMigration1To2(keystore), CredentialsMigration2To3())
+            .addMigrations(
+                CredentialsMigration1To2(keystore),
+                CredentialsMigration2To3(),
+                CredentialsMigration3To4(),
+            )
             .build()
 
     @Test
@@ -104,7 +140,8 @@ class CredentialsMigrationTest {
 
         assertEquals("both rows should survive the migration", 2, rows.size)
 
-        val github = rows.single { it.id == 1L }
+        val githubRow = rows.single { it.credential.id == 1L }
+        val github = githubRow.credential
         // title -> site_name and url -> site_url: renamed, not lost.
         assertEquals("GitHub", github.siteName)
         assertEquals("https://github.com", github.siteUrl)
@@ -123,13 +160,15 @@ class CredentialsMigrationTest {
             String(keystore.decrypt(EncryptedPayload.fromBase64String(github.encryptedPassword))),
         )
 
-        val noUrl = rows.single { it.id == 2L }
+        val noUrlRow = rows.single { it.credential.id == 2L }
+        val noUrl = noUrlRow.credential
         // A null url must stay null rather than becoming "null" or an empty string.
         assertNull(noUrl.siteUrl)
-        // Room ran 1-to-2 and then 2-to-3 in sequence to reach the current version, so these rows
-        // have been through the group column being added: pre-group credentials are ungrouped.
-        assertNull("a credential from version 1 cannot have a group", github.group)
-        assertNull(noUrl.group)
+        // Room ran 1-to-2, 2-to-3 and 3-to-4 in sequence to reach the current version, so these rows
+        // have been through the group column being added and then normalised into its own table:
+        // a credential that predates groups ends up with no group row to point at.
+        assertNull("a credential from version 1 cannot have a group", githubRow.group)
+        assertNull(noUrlRow.group)
         assertEquals(
             SECOND_PLAINTEXT,
             String(keystore.decrypt(EncryptedPayload.fromBase64String(noUrl.encryptedPassword))),
@@ -175,27 +214,75 @@ class CredentialsMigrationTest {
      * against is not the SQL being wrong -- it is the SQL disagreeing with CredentialEntity. Room
      * validates the migrated table against the schema it generates from the entity, so a NOT NULL
      * or a DEFAULT added here out of tidiness would be caught on this line rather than on a device.
+     *
+     * A version 2 database now reaches the current schema through 2-to-3 *and* 3-to-4, so what this
+     * asserts is the end of that chain: the column added by one migration is normalised away by
+     * the next, and rows that never had a group end up pointing at nothing.
      */
     @Test
-    fun migratingFromVersion2AddsTheGroupColumnAndLeavesEveryRowUngrouped() =
+    fun migratingFromVersion2LeavesEveryRowUngroupedAndTheGroupTableEmpty() =
         runBlocking {
             createVersion2Database()
 
             val database = openMigratedDatabase()
-            val dao = database.credentialDao()
-            val rows = dao.observeAll().first()
+            val rows = database.credentialDao().observeAll().first()
 
             assertEquals("both rows should survive the migration", 2, rows.size)
             rows.forEach { assertNull("version 2 had no group to carry across", it.group) }
 
-            // The stored ciphertext is not re-encrypted or otherwise touched: unlike 1-to-2, this
-            // migration transforms no data.
-            assertEquals(STORED_PAYLOAD, rows.single { it.id == 1L }.encryptedPassword)
+            // The stored ciphertext is not re-encrypted or otherwise touched: unlike 1-to-2, these
+            // migrations transform no secret.
+            assertEquals(
+                STORED_PAYLOAD,
+                rows.single { it.credential.id == 1L }.credential.encryptedPassword,
+            )
 
-            // Writing to the new column proves ALTER TABLE produced a real column, not something
-            // Room merely tolerates because nothing ever put a value in it.
-            dao.update(rows.single { it.id == 1L }.copy(group = "Production"))
-            assertEquals(listOf("Production"), dao.observeGroups().first())
+            // Nothing to seed the table from, so it is empty rather than holding a null or blank
+            // group invented out of the rows that had none.
+            assertEquals(emptyList<GroupWithCount>(), database.groupDao().observeAllWithCounts().first())
+
+            database.close()
+        }
+
+    /**
+     * The 3-to-4 migration: the group *name* on every credential becomes a row of its own.
+     *
+     * This is the one that most needs a device. It normalises data rather than just reshaping a
+     * table, so the failure mode is silent loss -- a user's groups quietly not surviving the
+     * upgrade -- and it introduces the first foreign key in this schema, whose ON DELETE SET NULL
+     * cannot be verified anywhere but against a real SQLite. The last assertion is the important
+     * one: deleting a group must leave its credentials alone.
+     */
+    @Test
+    fun migratingFromVersion3TurnsGroupNamesIntoRowsAndKeepsCredentialsWhenAGroupIsDeleted() =
+        runBlocking {
+            createVersion3Database()
+
+            val database = openMigratedDatabase()
+            val credentialDao = database.credentialDao()
+            val groupDao = database.groupDao()
+
+            // Two distinct names across three rows: one group per name, not one per credential.
+            val groups = groupDao.observeAllWithCounts().first()
+            assertEquals(listOf("Personal", "Work"), groups.map { it.name })
+            assertEquals(listOf(1, 2), groups.map { it.credentialCount })
+
+            val rows = credentialDao.observeAll().first()
+            assertEquals(3, rows.size)
+            assertEquals("Work", rows.single { it.credential.id == 1L }.group?.name)
+            assertEquals("Work", rows.single { it.credential.id == 2L }.group?.name)
+            assertEquals("Personal", rows.single { it.credential.id == 3L }.group?.name)
+
+            // The foreign key, proved rather than assumed: deleting the group must null the
+            // credentials' group_id and delete none of them.
+            val work = groups.single { it.name == "Work" }
+            groupDao.deleteById(work.id)
+
+            val afterDelete = credentialDao.observeAll().first()
+            assertEquals("no credential may be deleted with its group", 3, afterDelete.size)
+            assertNull(afterDelete.single { it.credential.id == 1L }.group)
+            assertNull(afterDelete.single { it.credential.id == 2L }.group)
+            assertEquals("Personal", afterDelete.single { it.credential.id == 3L }.group?.name)
 
             database.close()
         }
@@ -210,6 +297,13 @@ class CredentialsMigrationTest {
         const val STORED_PAYLOAD = "payload-written-by-version-2"
 
         /** Verbatim from app/schemas/...VaultDatabase/2.json, the schema version 2 exported. */
+
+        /** Verbatim from app/schemas/...VaultDatabase/3.json, the schema version 3 exported. */
+        const val CREATE_VERSION_3_TABLE = "CREATE TABLE IF NOT EXISTS `credentials` " +
+            "(`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `site_name` TEXT NOT NULL, " +
+            "`site_url` TEXT, `username` TEXT NOT NULL, `encrypted_password` TEXT NOT NULL, " +
+            "`group_name` TEXT, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL)"
+
         const val CREATE_VERSION_2_TABLE = "CREATE TABLE IF NOT EXISTS `credentials` " +
             "(`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `site_name` TEXT NOT NULL, " +
             "`site_url` TEXT, `username` TEXT NOT NULL, `encrypted_password` TEXT NOT NULL, " +

@@ -3,6 +3,7 @@ package com.vaultkeeper.app.security.export
 import com.vaultkeeper.app.domain.export.ImportOutcome
 import com.vaultkeeper.app.domain.export.VaultExportCodec
 import com.vaultkeeper.app.domain.model.Credential
+import com.vaultkeeper.app.domain.model.CredentialGroup
 import kotlinx.serialization.json.Json
 import java.security.GeneralSecurityException
 import java.security.SecureRandom
@@ -53,7 +54,11 @@ class AesGcmVaultExportCodec : VaultExportCodec {
         ignoreUnknownKeys = true
     }
 
-    override fun encrypt(credentials: List<Credential>, passphrase: CharArray): ByteArray {
+    override fun encrypt(
+        credentials: List<Credential>,
+        groups: List<String>,
+        passphrase: CharArray,
+    ): ByteArray {
         val salt = ByteArray(SALT_SIZE_BYTES).also { SecureRandom().nextBytes(it) }
         val iv = ByteArray(IV_SIZE_BYTES).also { SecureRandom().nextBytes(it) }
 
@@ -72,7 +77,7 @@ class AesGcmVaultExportCodec : VaultExportCodec {
         val headerBytes = json.encodeToString(envelope).toByteArray(Charsets.UTF_8)
 
         val plaintext = json.encodeToString(
-            ExportPayload(credentials.map { it.toExported() }),
+            ExportPayload(credentials.map { it.toExported() }, groups),
         ).toByteArray(Charsets.UTF_8)
 
         val key = deriveKey(passphrase, salt, PBKDF2_ITERATIONS)
@@ -161,7 +166,7 @@ class AesGcmVaultExportCodec : VaultExportCodec {
 
         return try {
             val payload = json.decodeFromString<ExportPayload>(String(plaintext, Charsets.UTF_8))
-            ImportOutcome.Success(payload.credentials.map { it.toDomain() })
+            ImportOutcome.Success(payload.credentials.map { it.toDomain() }, payload.groups)
         } catch (_: Exception) {
             // The tag passed, so this really was our ciphertext -- the plaintext inside is simply
             // not a payload this build understands.
@@ -225,19 +230,25 @@ class AesGcmVaultExportCodec : VaultExportCodec {
         siteUrl = siteUrl,
         username = username,
         password = password,
-        group = group,
+        group = group?.name,
         createdAt = createdAtEpochMillis,
         updatedAt = updatedAtEpochMillis,
     )
 
     // Id is left at NO_ID so the importing device assigns its own. See ExportPayload for why the
     // originating row number is not carried across.
+    //
+    // The group comes back as a *named but unsaved* CredentialGroup, id NO_ID, because this codec
+    // has no database to look a name up in. ImportVaultUseCase resolves each one against the
+    // importing vault -- reusing a group of that name or creating it -- before anything is written.
+    // If one ever escaped unresolved, the mapper drops an id of NO_ID and the credential lands
+    // ungrouped rather than violating the foreign key.
     private fun ExportedCredential.toDomain() = Credential(
         siteName = siteName,
         siteUrl = siteUrl,
         username = username,
         password = password,
-        group = group,
+        group = group?.let { CredentialGroup(name = it) },
         createdAtEpochMillis = createdAt,
         updatedAtEpochMillis = updatedAt,
     )

@@ -1,6 +1,7 @@
 package com.vaultkeeper.app.presentation.credential.list
 
 import android.text.format.DateUtils
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -48,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
@@ -57,6 +60,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vaultkeeper.app.R
 import com.vaultkeeper.app.domain.model.Credential
+import com.vaultkeeper.app.domain.model.CredentialGroup
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 import androidx.compose.ui.tooling.preview.Preview
 import kotlinx.coroutines.delay
@@ -72,11 +76,13 @@ fun CredentialListScreen(
     onAddCredential: () -> Unit,
     onOpenCredential: (Long) -> Unit,
     onOpenBackup: () -> Unit,
+    onOpenGroups: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: CredentialListViewModel = hiltViewModel(),
 ) {
     val credentials by viewModel.credentials.collectAsStateWithLifecycle()
     val sections by viewModel.sections.collectAsStateWithLifecycle()
+    val collapsedSections by viewModel.collapsedSections.collectAsStateWithLifecycle()
     val groups by viewModel.groups.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val options by viewModel.options.collectAsStateWithLifecycle()
@@ -85,6 +91,7 @@ fun CredentialListScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var searching by remember { mutableStateOf(false) }
     var sortMenuOpen by remember { mutableStateOf(false) }
+    var overflowOpen by remember { mutableStateOf(false) }
 
     // One row at a time may be revealed, and only for as long as the timer below allows.
     var revealedId by remember { mutableStateOf<Long?>(null) }
@@ -193,11 +200,48 @@ fun CredentialListScreen(
                             )
                         }
                     }
-                    IconButton(onClick = onOpenBackup) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_backup),
-                            contentDescription = "Backup and restore",
-                        )
+                    // LEARN: An overflow rather than a fourth icon. The bar already carries search
+                    // and sort, and destinations that are visited occasionally -- managing groups,
+                    // taking a backup -- read better as named menu entries than as two more glyphs
+                    // competing for a guess at what they mean.
+                    Box {
+                        IconButton(onClick = { overflowOpen = true }) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_more_vert),
+                                contentDescription = "More",
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = overflowOpen,
+                            onDismissRequest = { overflowOpen = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Manage groups") },
+                                onClick = {
+                                    overflowOpen = false
+                                    onOpenGroups()
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_folder),
+                                        contentDescription = null,
+                                    )
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Backup and restore") },
+                                onClick = {
+                                    overflowOpen = false
+                                    onOpenBackup()
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_backup),
+                                        contentDescription = null,
+                                    )
+                                },
+                            )
+                        }
                     }
                 },
             )
@@ -254,7 +298,12 @@ fun CredentialListScreen(
 
                     if (options.grouped) {
                         sections.forEach { section ->
-                            groupSection(section = section, row = row)
+                            groupSection(
+                                section = section,
+                                expanded = section.key !in collapsedSections,
+                                onToggle = { viewModel.onToggleSection(section.key) },
+                                row = row,
+                            )
                         }
                     } else {
                         items(credentials, key = { it.id }) { credential -> row(credential) }
@@ -279,42 +328,89 @@ fun CredentialListScreen(
  * with a warning -- and this project treats a new build warning as a regression.
  *
  * Keys are prefixed rather than passed through raw. Lazy list keys must be unique across the whole
- * list, and a group named the same as nothing else still has to not collide with the ungrouped
- * header; "g:" and "u:" make that structural instead of probable.
+ * list, and a group id is a number that a credential id could equally be, so the header for group
+ * 7 must not collide with the row for credential 7. "g:" and "u:" make that structural.
  */
 private fun LazyListScope.groupSection(
     section: CredentialSection,
+    expanded: Boolean,
+    onToggle: () -> Unit,
     row: @Composable (Credential) -> Unit,
 ) {
-    stickyHeader(key = section.group?.let { "g:$it" } ?: "u:") { _ ->
+    stickyHeader(key = section.key) { _ ->
         GroupHeader(
-            title = section.group ?: "Ungrouped",
+            title = section.group?.name ?: "Ungrouped",
             count = section.credentials.size,
+            expanded = expanded,
+            onToggle = onToggle,
         )
     }
-    items(section.credentials, key = { it.id }) { credential -> row(credential) }
+    // Collapsing removes the rows from the lazy list entirely rather than hiding them, so a
+    // collapsed group costs nothing to compose and, more to the point, decrypts nothing.
+    if (expanded) {
+        items(section.credentials, key = { it.id }) { credential -> row(credential) }
+    }
 }
 
+/**
+ * A group header: a chevron, the name, and how many are in it.
+ *
+ * LEARN: Two backgrounds, and both are doing something. The outer Surface is opaque in the list's
+ * own colour because a sticky header has rows scrolling *underneath* it -- a transparent one turns
+ * into unreadable overlapping text at exactly the moment it is working. The inner rounded fill is
+ * what makes the header read as a divider between groups rather than as another row, which is what
+ * a plain coloured line failed to do against this app's near-black surface.
+ */
 @Composable
-private fun GroupHeader(title: String, count: Int) {
-    // Opaque, not transparent: a stuck header has rows scrolling underneath it, and a see-through
-    // one turns into unreadable overlapping text at exactly the moment it is doing its job.
+private fun GroupHeader(
+    title: String,
+    count: Int,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+) {
+    val rotation by animateFloatAsState(
+        targetValue = if (expanded) 0f else -90f,
+        label = "group chevron",
+    )
+
     Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.padding(vertical = 8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .clickable(onClick = onToggle)
+                .padding(start = 8.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_expand_more),
+                contentDescription = if (expanded) "Collapse $title" else "Expand $title",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.rotate(rotation),
+            )
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = count.toString(),
-                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 4.dp),
             )
+            // A pill rather than a bare number: at the end of a filled bar a loose digit reads as
+            // part of the group's name.
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                shape = RoundedCornerShape(8.dp),
+            ) {
+                Text(
+                    text = count.toString(),
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
         }
     }
 }
@@ -327,7 +423,7 @@ private fun GroupHeader(title: String, count: Int) {
  */
 @Composable
 private fun GroupFilterRow(
-    groups: List<String>,
+    groups: List<CredentialGroup>,
     selected: GroupFilter,
     onSelect: (GroupFilter) -> Unit,
 ) {
@@ -342,21 +438,21 @@ private fun GroupFilterRow(
                 label = { Text("All") },
             )
         }
-        items(groups, key = { it }) { group ->
+        items(groups, key = { it.id }) { group ->
             FilterChip(
-                selected = selected == GroupFilter.Named(group),
+                selected = selected == GroupFilter.InGroup(group.id),
                 // Selecting the chip that is already selected clears the filter, so getting back
                 // to the whole vault never depends on finding the All chip again.
                 onClick = {
                     onSelect(
-                        if (selected == GroupFilter.Named(group)) {
+                        if (selected == GroupFilter.InGroup(group.id)) {
                             GroupFilter.All
                         } else {
-                            GroupFilter.Named(group)
+                            GroupFilter.InGroup(group.id)
                         },
                     )
                 },
-                label = { Text(group) },
+                label = { Text(group.name) },
             )
         }
         item {
@@ -474,7 +570,7 @@ private fun CredentialCard(
                     )
                     val group = credential.group
                     if (showGroup && group != null) {
-                        GroupBadge(group = group)
+                        GroupBadge(group = group.name)
                     }
                 }
                 Text(
@@ -561,7 +657,7 @@ private fun CredentialCardPreview() {
                 siteUrl = "https://github.com",
                 username = "vinay@example.com",
                 password = "s3cr3t-p4ssw0rd",
-                group = "Production",
+                group = CredentialGroup(id = 1, name = "Production"),
                 updatedAtEpochMillis = System.currentTimeMillis() - 3 * DateUtils.DAY_IN_MILLIS,
             ),
             showGroup = true,

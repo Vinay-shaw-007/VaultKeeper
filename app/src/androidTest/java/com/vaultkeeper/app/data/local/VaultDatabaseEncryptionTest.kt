@@ -9,6 +9,7 @@ import kotlinx.coroutines.runBlocking
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -54,16 +55,17 @@ class VaultDatabaseEncryptionTest {
                 siteUrl = null,
                 username = "vault@example.com",
                 encryptedPassword = "stored-payload",
-                group = "Production",
+                groupId = null,
                 createdAt = 1_000L,
                 updatedAt = 1_000L,
             )
         )
         val loaded = dao.getById(id)
 
-        assertEquals("Round trip", loaded?.siteName)
-        assertEquals("stored-payload", loaded?.encryptedPassword)
-        assertEquals("Production", loaded?.group)
+        assertEquals("Round trip", loaded?.credential?.siteName)
+        assertEquals("stored-payload", loaded?.credential?.encryptedPassword)
+        // Ungrouped, and the relation resolves to null rather than to an empty group object.
+        assertNull(loaded?.group)
 
         dao.deleteById(id)
         database.close()

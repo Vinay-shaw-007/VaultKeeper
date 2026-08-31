@@ -102,3 +102,79 @@ class CredentialsMigration2To3 : Migration(2, 3) {
         db.execSQL("ALTER TABLE `credentials` ADD COLUMN `group_name` TEXT")
     }
 }
+
+// LEARN: The third kind of migration -- neither a pure schema change like 2-to-3 nor a data
+// re-encryption like 1-to-2, but a normalisation: the group *name* repeated on every credential
+// becomes a row of its own, and the credential keeps a foreign key to it.
+//
+// It has to move data without losing any, so the groups are seeded from what the vault already
+// holds: SELECT DISTINCT over group_name means every group a user made under the old design is
+// still there afterwards, with the same credentials in it. Nothing is invented and nothing is
+// dropped.
+//
+// The create-copy-drop-rename shape is back, and this time it is unavoidable for a second reason:
+// a foreign key cannot be added to an existing table by ALTER TABLE in SQLite, so the constraint
+// can only appear on a table built with it. Room wraps migrate() in a transaction, so the vault is
+// either fully on version 4 or untouched.
+class CredentialsMigration3To4 : Migration(3, 4) {
+
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(CREATE_GROUPS_TABLE)
+        db.execSQL(CREATE_GROUPS_NAME_INDEX)
+
+        // Every group the old design left behind, each becoming exactly one row.
+        db.execSQL(SEED_GROUPS, arrayOf<Any?>(System.currentTimeMillis()))
+
+        db.execSQL(CREATE_NEW_CREDENTIALS)
+        db.execSQL(COPY_CREDENTIALS)
+        db.execSQL("DROP TABLE `credentials`")
+        db.execSQL("ALTER TABLE `credentials_new` RENAME TO `credentials`")
+        db.execSQL(CREATE_CREDENTIALS_GROUP_INDEX)
+    }
+
+    private companion object {
+        const val CREATE_GROUPS_TABLE = """
+            CREATE TABLE IF NOT EXISTS `credential_groups` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `name` TEXT NOT NULL,
+                `created_at` INTEGER NOT NULL
+            )
+        """
+
+        const val CREATE_GROUPS_NAME_INDEX =
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_credential_groups_name` " +
+                "ON `credential_groups` (`name`)"
+
+        const val SEED_GROUPS = "INSERT INTO `credential_groups` (`name`, `created_at`) " +
+            "SELECT DISTINCT `group_name`, ? FROM `credentials` " +
+            "WHERE `group_name` IS NOT NULL AND `group_name` != ''"
+
+        const val CREATE_NEW_CREDENTIALS = """
+            CREATE TABLE IF NOT EXISTS `credentials_new` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `site_name` TEXT NOT NULL,
+                `site_url` TEXT,
+                `username` TEXT NOT NULL,
+                `encrypted_password` TEXT NOT NULL,
+                `group_id` INTEGER,
+                `created_at` INTEGER NOT NULL,
+                `updated_at` INTEGER NOT NULL,
+                FOREIGN KEY(`group_id`) REFERENCES `credential_groups`(`id`)
+                    ON UPDATE NO ACTION ON DELETE SET NULL
+            )
+        """
+
+        const val COPY_CREDENTIALS = """
+            INSERT INTO `credentials_new`
+                (`id`, `site_name`, `site_url`, `username`, `encrypted_password`, `group_id`,
+                 `created_at`, `updated_at`)
+            SELECT c.`id`, c.`site_name`, c.`site_url`, c.`username`, c.`encrypted_password`,
+                   (SELECT g.`id` FROM `credential_groups` g WHERE g.`name` = c.`group_name`),
+                   c.`created_at`, c.`updated_at`
+            FROM `credentials` c
+        """
+
+        const val CREATE_CREDENTIALS_GROUP_INDEX =
+            "CREATE INDEX IF NOT EXISTS `index_credentials_group_id` ON `credentials` (`group_id`)"
+    }
+}

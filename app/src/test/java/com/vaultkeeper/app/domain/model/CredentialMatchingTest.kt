@@ -22,7 +22,7 @@ class CredentialMatchingTest {
         siteUrl: String? = "https://github.com",
         username: String = "alice@example.com",
         password: String = "pw",
-        group: String? = null,
+        group: CredentialGroup? = null,
     ) = Credential(
         id = id,
         siteName = siteName,
@@ -135,8 +135,9 @@ class CredentialMatchingTest {
 
     @Test
     fun `changedFields reports exactly what an update would rewrite`() {
-        val existing = credential(id = 2, password = "old", group = "Production")
-        val candidate = credential(password = "new", group = "Production")
+        val group = CredentialGroup(id = 1, name = "Production")
+        val existing = credential(id = 2, password = "old", group = group)
+        val candidate = credential(password = "new", group = group)
 
         assertEquals(setOf(CredentialField.PASSWORD), CredentialMatching.changedFields(candidate, existing))
     }

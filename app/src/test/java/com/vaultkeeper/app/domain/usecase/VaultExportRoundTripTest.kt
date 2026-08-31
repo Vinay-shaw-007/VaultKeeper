@@ -2,7 +2,9 @@ package com.vaultkeeper.app.domain.usecase
 
 import com.vaultkeeper.app.domain.export.InMemoryDocumentStore
 import com.vaultkeeper.app.domain.model.Credential
+import com.vaultkeeper.app.domain.model.CredentialGroup
 import com.vaultkeeper.app.domain.repository.FakeCredentialRepository
+import com.vaultkeeper.app.domain.repository.FakeGroupRepository
 import com.vaultkeeper.app.security.export.AesGcmVaultExportCodec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
@@ -26,13 +28,14 @@ import org.junit.Test
 class VaultExportRoundTripTest {
 
     private val repository = FakeCredentialRepository()
+    private val groups = FakeGroupRepository()
     private val documents = InMemoryDocumentStore()
     private val codec = AesGcmVaultExportCodec()
 
     private val export =
-        ExportVaultUseCase(repository, codec, documents, Dispatchers.Unconfined)
+        ExportVaultUseCase(repository, groups, codec, documents, Dispatchers.Unconfined)
     private val import =
-        ImportVaultUseCase(repository, codec, documents, Dispatchers.Unconfined)
+        ImportVaultUseCase(repository, groups, codec, documents, Dispatchers.Unconfined)
 
     @Test
     fun `a vault survives export and import intact`() = runTest {
@@ -102,6 +105,55 @@ class VaultExportRoundTripTest {
         // The backstop behind the UI check: no file is written at all.
         assertEquals(ExportResult.PassphraseTooShort, result)
         assertTrue(documents.files.isEmpty())
+    }
+
+
+    @Test
+    fun `groups survive the round trip, including one with nothing in it`() = runTest {
+        val work = CredentialGroup(id = 4, name = "Work")
+        groups.stored.value = listOf(work, CredentialGroup(id = 5, name = "Archive"))
+        repository.stored.value = listOf(
+            credential(1, "Mail", null, "alice", "pw").copy(group = work),
+            credential(2, "Loose", null, "bob", "pw"),
+        )
+
+        assertEquals(ExportResult.Exported(2), export(URI, PASSPHRASE.toCharArray()))
+
+        // A fresh device: no credentials and no groups at all.
+        repository.stored.value = emptyList()
+        groups.stored.value = emptyList()
+
+        assertEquals(ImportResult.Imported(2), import(URI, PASSPHRASE.toCharArray()))
+
+        // Archive held nothing, and a backup that drops it has not restored the vault the user had.
+        assertEquals(listOf("Archive", "Work"), groups.stored.value.map { it.name })
+
+        val restored = repository.stored.value.associateBy { it.siteName }
+        assertEquals("Work", restored.getValue("Mail").group?.name)
+        // Resolved to a real row on this device, not carried over from the file.
+        assertTrue("an imported group must have a local id", restored.getValue("Mail").group!!.id != 0L)
+        assertEquals(null, restored.getValue("Loose").group)
+    }
+
+    @Test
+    fun `importing into a vault that already has the group reuses it`() = runTest {
+        groups.stored.value = listOf(CredentialGroup(id = 4, name = "Work"))
+        repository.stored.value = listOf(
+            credential(1, "Mail", null, "alice", "pw")
+                .copy(group = CredentialGroup(id = 4, name = "Work")),
+        )
+        export(URI, PASSPHRASE.toCharArray())
+        repository.stored.value = emptyList()
+
+        // Renamed to a different case in between, which is what a second device would plausibly
+        // have typed. Matching by name, case-insensitively, is what stops the import forking a
+        // second group that renders identically to the first.
+        groups.stored.value = listOf(CredentialGroup(id = 9, name = "work"))
+
+        import(URI, PASSPHRASE.toCharArray())
+
+        assertEquals(1, groups.stored.value.size)
+        assertEquals(9L, repository.stored.value.single().group?.id)
     }
 
     private fun credential(

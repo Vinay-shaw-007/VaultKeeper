@@ -10,13 +10,15 @@ import androidx.room.RoomDatabase
 // `exportSchema = true` writes schema JSON to app/schemas — the artifact that makes a future
 // migration reviewable in a diff instead of guesswork.
 @Database(
-    entities = [CredentialEntity::class],
-    version = 3,
+    entities = [CredentialEntity::class, GroupEntity::class],
+    version = 4,
     exportSchema = true,
 )
 abstract class VaultDatabase : RoomDatabase() {
 
     abstract fun credentialDao(): CredentialDao
+
+    abstract fun groupDao(): GroupDao
 
     companion object {
         const val FILE_NAME: String = "vaultkeeper.db"

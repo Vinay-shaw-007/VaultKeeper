@@ -2,6 +2,8 @@ package com.vaultkeeper.app.data.repository
 
 import com.vaultkeeper.app.data.local.CredentialDao
 import com.vaultkeeper.app.data.local.CredentialEntity
+import com.vaultkeeper.app.data.local.CredentialWithGroup
+import com.vaultkeeper.app.data.local.GroupEntity
 import com.vaultkeeper.app.domain.model.Credential
 import com.vaultkeeper.app.security.FakeKeyProvider
 import com.vaultkeeper.app.security.KeystoreManager
@@ -24,40 +26,46 @@ import javax.crypto.spec.SecretKeySpec
  */
 class CredentialRepositoryImplTest {
 
-    /** In-memory stand-in for Room. Keeps every row it is given so writes can be inspected. */
+    /**
+     * In-memory stand-in for Room. Keeps every row it is given so writes can be inspected.
+     *
+     * It stores entities and stitches the group on the way out, which is exactly what Room does for
+     * a @Relation -- the fake holds the two tables separately, as the database does, rather than
+     * pretending a credential carries its group.
+     */
     private class FakeCredentialDao : CredentialDao {
         val rows = MutableStateFlow<List<CredentialEntity>>(emptyList())
+        val groups = MutableStateFlow<List<GroupEntity>>(emptyList())
         private var nextId = 1L
 
-        override fun observeAll(): Flow<List<CredentialEntity>> =
-            rows.map { list -> list.sortedBy { it.siteName.lowercase() } }
+        private fun CredentialEntity.joined() =
+            CredentialWithGroup(this, groups.value.find { it.id == groupId })
 
-        override fun search(query: String): Flow<List<CredentialEntity>> = rows.map { list ->
+        override fun observeAll(): Flow<List<CredentialWithGroup>> =
+            rows.map { list -> list.sortedBy { it.siteName.lowercase() }.map { it.joined() } }
+
+        override fun search(query: String): Flow<List<CredentialWithGroup>> = rows.map { list ->
             list.filter {
                 it.siteName.contains(query, ignoreCase = true) ||
                     it.siteUrl.orEmpty().contains(query, ignoreCase = true) ||
                     it.username.contains(query, ignoreCase = true) ||
-                    it.group.orEmpty().contains(query, ignoreCase = true)
-            }
+                    groups.value.find { g -> g.id == it.groupId }
+                        ?.name.orEmpty().contains(query, ignoreCase = true)
+            }.map { it.joined() }
         }
 
-        override fun observeGroups(): Flow<List<String>> = rows.map { list ->
-            list.mapNotNull { it.group }
-                .filter { it.isNotEmpty() }
-                .distinct()
-                .sortedBy { it.lowercase() }
-        }
+        override fun observeById(id: Long): Flow<CredentialWithGroup?> =
+            rows.map { list -> list.find { it.id == id }?.joined() }
 
-        override fun observeById(id: Long): Flow<CredentialEntity?> =
-            rows.map { list -> list.find { it.id == id } }
+        override suspend fun getById(id: Long): CredentialWithGroup? =
+            rows.value.find { it.id == id }?.joined()
 
-        override suspend fun getById(id: Long): CredentialEntity? = rows.value.find { it.id == id }
+        override suspend fun getAll(): List<CredentialWithGroup> =
+            rows.value.sortedBy { it.siteName.lowercase() }.map { it.joined() }
 
-        override suspend fun getAll(): List<CredentialEntity> =
-            rows.value.sortedBy { it.siteName.lowercase() }
-
-        override suspend fun findByUsername(username: String): List<CredentialEntity> =
+        override suspend fun findByUsername(username: String): List<CredentialWithGroup> =
             rows.value.filter { it.username.equals(username, ignoreCase = true) }
+                .map { it.joined() }
 
         override suspend fun insert(entity: CredentialEntity): Long {
             val id = nextId++

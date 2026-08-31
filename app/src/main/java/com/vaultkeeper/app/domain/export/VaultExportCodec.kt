@@ -27,9 +27,18 @@ interface VaultExportCodec {
      * the ciphertext. The header is deliberately readable -- see ExportDocument for why storing the
      * parameters beside the data is what lets the cost be raised later without orphaning old files.
      *
+     * [groups] is every group name in the vault, including ones nothing is filed under yet -- an
+     * empty group is still something the user made, and a backup that silently drops it is a backup
+     * that does not restore the vault. Credentials carry their group by name for the same reason
+     * ids are dropped: a group id is local to the device that assigned it.
+     *
      * [passphrase] is a CharArray so the caller can zero it afterwards; this method does not.
      */
-    fun encrypt(credentials: List<Credential>, passphrase: CharArray): ByteArray
+    fun encrypt(
+        credentials: List<Credential>,
+        groups: List<String>,
+        passphrase: CharArray,
+    ): ByteArray
 
     /**
      * Reverses [encrypt].
@@ -46,7 +55,11 @@ interface VaultExportCodec {
 /** The three ways reading an export file can end. Exhaustive, so the UI cannot forget a case. */
 sealed interface ImportOutcome {
 
-    data class Success(val credentials: List<Credential>) : ImportOutcome
+    data class Success(
+        val credentials: List<Credential>,
+        /** Every group named in the file, including empty ones. Names, never ids. */
+        val groups: List<String>,
+    ) : ImportOutcome
 
     /**
      * The file parsed, but the ciphertext did not authenticate.

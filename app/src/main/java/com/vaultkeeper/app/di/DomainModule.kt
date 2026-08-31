@@ -3,13 +3,17 @@ package com.vaultkeeper.app.di
 import com.vaultkeeper.app.domain.export.DocumentStore
 import com.vaultkeeper.app.domain.export.VaultExportCodec
 import com.vaultkeeper.app.domain.repository.CredentialRepository
+import com.vaultkeeper.app.domain.repository.GroupRepository
 import com.vaultkeeper.app.domain.usecase.AddCredentialUseCase
+import com.vaultkeeper.app.domain.usecase.CreateGroupUseCase
+import com.vaultkeeper.app.domain.usecase.DeleteGroupUseCase
 import com.vaultkeeper.app.domain.usecase.DeleteCredentialUseCase
 import com.vaultkeeper.app.domain.usecase.ExportVaultUseCase
 import com.vaultkeeper.app.domain.usecase.FindDuplicateCredentialsUseCase
 import com.vaultkeeper.app.domain.usecase.GetCredentialGroupsUseCase
 import com.vaultkeeper.app.domain.usecase.GetCredentialsUseCase
 import com.vaultkeeper.app.domain.usecase.ImportVaultUseCase
+import com.vaultkeeper.app.domain.usecase.RenameGroupUseCase
 import com.vaultkeeper.app.domain.usecase.SearchCredentialsUseCase
 import com.vaultkeeper.app.domain.usecase.UpdateCredentialUseCase
 import dagger.Module
@@ -31,10 +35,24 @@ object DomainModule {
     fun provideGetCredentialsUseCase(repository: CredentialRepository): GetCredentialsUseCase =
         GetCredentialsUseCase(repository)
 
+    // The group use-cases take GroupRepository, not CredentialRepository: managing folders is a
+    // separate aggregate and never needs the collaborator that can decrypt passwords.
     @Provides
     fun provideGetCredentialGroupsUseCase(
-        repository: CredentialRepository,
+        repository: GroupRepository,
     ): GetCredentialGroupsUseCase = GetCredentialGroupsUseCase(repository)
+
+    @Provides
+    fun provideCreateGroupUseCase(repository: GroupRepository): CreateGroupUseCase =
+        CreateGroupUseCase(repository)
+
+    @Provides
+    fun provideRenameGroupUseCase(repository: GroupRepository): RenameGroupUseCase =
+        RenameGroupUseCase(repository)
+
+    @Provides
+    fun provideDeleteGroupUseCase(repository: GroupRepository): DeleteGroupUseCase =
+        DeleteGroupUseCase(repository)
 
     @Provides
     fun provideAddCredentialUseCase(repository: CredentialRepository): AddCredentialUseCase =
@@ -64,16 +82,18 @@ object DomainModule {
     @Provides
     fun provideExportVaultUseCase(
         repository: CredentialRepository,
+        groupRepository: GroupRepository,
         codec: VaultExportCodec,
         documentStore: DocumentStore,
     ): ExportVaultUseCase =
-        ExportVaultUseCase(repository, codec, documentStore, Dispatchers.Default)
+        ExportVaultUseCase(repository, groupRepository, codec, documentStore, Dispatchers.Default)
 
     @Provides
     fun provideImportVaultUseCase(
         repository: CredentialRepository,
+        groupRepository: GroupRepository,
         codec: VaultExportCodec,
         documentStore: DocumentStore,
     ): ImportVaultUseCase =
-        ImportVaultUseCase(repository, codec, documentStore, Dispatchers.Default)
+        ImportVaultUseCase(repository, groupRepository, codec, documentStore, Dispatchers.Default)
 }

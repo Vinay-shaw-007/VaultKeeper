@@ -2,6 +2,7 @@ package com.vaultkeeper.app.security.export
 
 import com.vaultkeeper.app.domain.export.ImportOutcome
 import com.vaultkeeper.app.domain.model.Credential
+import com.vaultkeeper.app.domain.model.CredentialGroup
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -26,6 +27,9 @@ class AesGcmVaultExportCodecTest {
 
     private val codec = AesGcmVaultExportCodec()
 
+    /** Most tests care about credentials, not groups; this keeps the noise out of their calls. */
+    private val GROUPS = emptyList<String>()
+
     /** Hoisted rather than built per test: the compiler flags a Json created at each use site. */
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -36,7 +40,7 @@ class AesGcmVaultExportCodecTest {
 
     @Test
     fun `round trips a vault`() {
-        val file = codec.encrypt(vault, PASSPHRASE.toCharArray())
+        val file = codec.encrypt(vault, GROUPS, PASSPHRASE.toCharArray())
 
         val outcome = codec.decrypt(file, PASSPHRASE.toCharArray())
 
@@ -55,6 +59,7 @@ class AesGcmVaultExportCodecTest {
     fun `preserves timestamps but not ids`() {
         val file = codec.encrypt(
             listOf(credential("Site", null, "u", "p").copy(id = 42L, createdAtEpochMillis = 1_000L, updatedAtEpochMillis = 2_000L)),
+            GROUPS,
             PASSPHRASE.toCharArray(),
         )
 
@@ -70,7 +75,7 @@ class AesGcmVaultExportCodecTest {
 
     @Test
     fun `a wrong passphrase yields nothing, not garbage`() {
-        val file = codec.encrypt(vault, PASSPHRASE.toCharArray())
+        val file = codec.encrypt(vault, GROUPS, PASSPHRASE.toCharArray())
 
         val outcome = codec.decrypt(file, "a different passphrase".toCharArray())
 
@@ -87,7 +92,7 @@ class AesGcmVaultExportCodecTest {
         // invisible; for a file meant to be reopened on another device it is a file that stops
         // opening. The codec pins the input to explicit UTF-8 bytes, and this is what proves it.
         val unicode = "pässwörd–ключ–🔐–значение"
-        val file = codec.encrypt(vault, unicode.toCharArray())
+        val file = codec.encrypt(vault, GROUPS, unicode.toCharArray())
 
         val outcome = codec.decrypt(file, unicode.toCharArray())
 
@@ -101,7 +106,7 @@ class AesGcmVaultExportCodecTest {
 
     @Test
     fun `tampering with the ciphertext is detected`() {
-        val file = codec.encrypt(vault, PASSPHRASE.toCharArray())
+        val file = codec.encrypt(vault, GROUPS, PASSPHRASE.toCharArray())
         // Flip a character deep inside the base64 payload on line 2.
         val flipped = file.copyOf()
         val payloadStart = file.indexOf('\n'.code.toByte()) + 1
@@ -112,7 +117,7 @@ class AesGcmVaultExportCodecTest {
 
         assertNotEquals(
             "A modified payload must never decrypt",
-            ImportOutcome.Success(vault),
+            ImportOutcome.Success(vault, GROUPS),
             outcome,
         )
     }
@@ -124,7 +129,7 @@ class AesGcmVaultExportCodecTest {
         // `version` feeds nothing, so without the header being authenticated, a file could be
         // relabelled as a different format version and still decrypt cleanly. Passing line 1 as
         // GCM's additional authenticated data is what closes that.
-        val file = codec.encrypt(vault, PASSPHRASE.toCharArray())
+        val file = codec.encrypt(vault, GROUPS, PASSPHRASE.toCharArray())
         val text = String(file, Charsets.UTF_8)
         val relabelled = text.replace("\"version\":1", "\"version\": 1")
 
@@ -153,7 +158,7 @@ class AesGcmVaultExportCodecTest {
 
     @Test
     fun `a future format version is refused rather than misread`() {
-        val file = String(codec.encrypt(vault, PASSPHRASE.toCharArray()), Charsets.UTF_8)
+        val file = String(codec.encrypt(vault, GROUPS, PASSPHRASE.toCharArray()), Charsets.UTF_8)
             .replace("\"version\":1", "\"version\":99")
 
         val outcome = codec.decrypt(file.toByteArray(Charsets.UTF_8), PASSPHRASE.toCharArray())
@@ -166,7 +171,7 @@ class AesGcmVaultExportCodecTest {
     fun `a file declaring a weakened cost is refused`() {
         // A file edited down to 1,000 iterations would derive a key far more cheaply than this
         // build considers safe. Refusing it stops a downgrade from passing as a valid backup.
-        val file = String(codec.encrypt(vault, PASSPHRASE.toCharArray()), Charsets.UTF_8)
+        val file = String(codec.encrypt(vault, GROUPS, PASSPHRASE.toCharArray()), Charsets.UTF_8)
             .replace("\"iterations\":600000", "\"iterations\":1000")
 
         val outcome = codec.decrypt(file.toByteArray(Charsets.UTF_8), PASSPHRASE.toCharArray())
@@ -176,7 +181,7 @@ class AesGcmVaultExportCodecTest {
 
     @Test
     fun `the header is readable and states how the file was keyed`() {
-        val file = codec.encrypt(vault, PASSPHRASE.toCharArray())
+        val file = codec.encrypt(vault, GROUPS, PASSPHRASE.toCharArray())
 
         val header = String(file, Charsets.UTF_8).substringBefore('\n')
 
@@ -192,8 +197,8 @@ class AesGcmVaultExportCodecTest {
 
     @Test
     fun `two exports of the same vault differ`() {
-        val first = codec.encrypt(vault, PASSPHRASE.toCharArray())
-        val second = codec.encrypt(vault, PASSPHRASE.toCharArray())
+        val first = codec.encrypt(vault, GROUPS, PASSPHRASE.toCharArray())
+        val second = codec.encrypt(vault, GROUPS, PASSPHRASE.toCharArray())
 
         // A fresh salt and IV per export. Identical files would leak that the vault had not
         // changed between two backups, and reusing an IV under one key is catastrophic for GCM.
@@ -202,7 +207,7 @@ class AesGcmVaultExportCodecTest {
 
     @Test
     fun `an empty vault round trips as empty`() {
-        val file = codec.encrypt(emptyList(), PASSPHRASE.toCharArray())
+        val file = codec.encrypt(emptyList(), emptyList(), PASSPHRASE.toCharArray())
 
         val outcome = codec.decrypt(file, PASSPHRASE.toCharArray())
 
@@ -213,19 +218,26 @@ class AesGcmVaultExportCodecTest {
     fun `a group survives the round trip, and so does the absence of one`() {
         val file = codec.encrypt(
             listOf(
-                credential("Prod API", null, "svc", "p").copy(group = "Production"),
+                credential("Prod API", null, "svc", "p")
+                    .copy(group = CredentialGroup(id = 7, name = "Production")),
                 credential("Scratch", null, "me", "p"),
             ),
+            listOf("Production"),
             PASSPHRASE.toCharArray(),
         )
 
-        val recovered = (codec.decrypt(file, PASSPHRASE.toCharArray()) as ImportOutcome.Success)
-            .credentials
+        val outcome = codec.decrypt(file, PASSPHRASE.toCharArray()) as ImportOutcome.Success
+        val recovered = outcome.credentials
 
-        assertEquals("Production", recovered[0].group)
+        // By name, and with no id: the codec has no database to resolve one against, so it returns
+        // a named-but-unsaved group and ImportVaultUseCase turns it into a real row.
+        assertEquals("Production", recovered[0].group?.name)
+        assertEquals(CredentialGroup.NO_ID, recovered[0].group?.id)
         // Ungrouped must come back as null rather than "" or the string "null": the list renders
         // those as three different things, only one of which is right.
         assertEquals(null, recovered[1].group)
+        // The group list travels separately so an empty group survives a backup too.
+        assertEquals(listOf("Production"), outcome.groups)
     }
 
     @Test

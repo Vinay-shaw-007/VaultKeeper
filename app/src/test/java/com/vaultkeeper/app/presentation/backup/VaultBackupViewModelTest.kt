@@ -5,6 +5,7 @@ import com.vaultkeeper.app.domain.export.InMemoryDocumentStore
 import com.vaultkeeper.app.domain.export.VaultExportCodec
 import com.vaultkeeper.app.domain.model.Credential
 import com.vaultkeeper.app.domain.repository.FakeCredentialRepository
+import com.vaultkeeper.app.domain.repository.FakeGroupRepository
 import com.vaultkeeper.app.domain.usecase.ExportVaultUseCase
 import com.vaultkeeper.app.domain.usecase.ImportVaultUseCase
 import com.vaultkeeper.app.security.FakeBiometricHelper
@@ -50,10 +51,16 @@ class VaultBackupViewModelTest {
     /** Records what it was asked to seal and returns whatever the test scripted. */
     private class FakeCodec : VaultExportCodec {
         var encrypted: List<Credential>? = null
+        var encryptedGroups: List<String>? = null
         var outcome: ImportOutcome = ImportOutcome.WrongPassphrase
         var seenPassphrase: String? = null
 
-        override fun encrypt(credentials: List<Credential>, passphrase: CharArray): ByteArray {
+        override fun encrypt(
+            credentials: List<Credential>,
+            groups: List<String>,
+            passphrase: CharArray,
+        ): ByteArray {
+            encryptedGroups = groups
             encrypted = credentials
             seenPassphrase = String(passphrase)
             // A fresh array per call, not the shared constant. ExportVaultUseCase zeroes the buffer
@@ -88,6 +95,7 @@ class VaultBackupViewModelTest {
     )
 
     private val repository = FakeCredentialRepository()
+    private val groups = FakeGroupRepository()
     private val codec = FakeCodec()
     private val documents = InMemoryDocumentStore()
 
@@ -108,8 +116,8 @@ class VaultBackupViewModelTest {
     private fun viewModel(
         biometrics: FakeBiometricHelper = FakeBiometricHelper(),
     ) = VaultBackupViewModel(
-        exportVault = ExportVaultUseCase(repository, codec, documents, dispatcher),
-        importVault = ImportVaultUseCase(repository, codec, documents, dispatcher),
+        exportVault = ExportVaultUseCase(repository, groups, codec, documents, dispatcher),
+        importVault = ImportVaultUseCase(repository, groups, codec, documents, dispatcher),
         pinManager = pinManager,
         biometricHelper = biometrics,
     )
@@ -300,6 +308,7 @@ class VaultBackupViewModelTest {
         documents.files[URI] = "anything".toByteArray()
         codec.outcome = ImportOutcome.Success(
             listOf(credential(0, "Imported", "carol"), credential(0, "Also", "dave")),
+            emptyList(),
         )
         val viewModel = viewModel()
         viewModel.onImportFileSelected(URI)
@@ -352,7 +361,7 @@ class VaultBackupViewModelTest {
         // The asymmetry with export is deliberate and worth pinning: import reveals nothing and
         // removes nothing, so gating it would be ceremony rather than protection.
         documents.files[URI] = "anything".toByteArray()
-        codec.outcome = ImportOutcome.Success(listOf(credential(0, "Imported", "carol")))
+        codec.outcome = ImportOutcome.Success(listOf(credential(0, "Imported", "carol")), emptyList())
         val viewModel = viewModel()
         viewModel.onImportFileSelected(URI)
 

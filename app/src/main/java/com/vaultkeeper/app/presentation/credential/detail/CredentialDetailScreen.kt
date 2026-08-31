@@ -121,7 +121,7 @@ private fun CredentialDetailContent(
     ) {
         DetailField(label = "Site", value = credential.siteName.ifBlank { "-" })
         DetailField(label = "URL", value = credential.siteUrl?.ifBlank { null } ?: "-")
-        DetailField(label = "Group", value = credential.group ?: "-")
+        DetailField(label = "Group", value = credential.group?.name ?: "-")
         DetailField(label = "Username", value = credential.username)
 
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

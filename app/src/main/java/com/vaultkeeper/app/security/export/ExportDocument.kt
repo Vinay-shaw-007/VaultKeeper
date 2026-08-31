@@ -65,6 +65,14 @@ internal data class KdfParameters(
 @Serializable
 internal data class ExportPayload(
     val credentials: List<ExportedCredential>,
+    /**
+     * Every group name in the vault, including ones with nothing in them yet.
+     *
+     * Defaulted, so a file written before groups were records still decodes: its groups are
+     * whatever its credentials name, and this list is simply empty. An empty group is still
+     * something the user deliberately made, and a backup that drops it has not restored the vault.
+     */
+    val groups: List<String> = emptyList(),
 )
 
 @Serializable

@@ -5,6 +5,8 @@ import androidx.room.Room
 import com.vaultkeeper.app.data.local.CredentialDao
 import com.vaultkeeper.app.data.local.CredentialsMigration1To2
 import com.vaultkeeper.app.data.local.CredentialsMigration2To3
+import com.vaultkeeper.app.data.local.CredentialsMigration3To4
+import com.vaultkeeper.app.data.local.GroupDao
 import com.vaultkeeper.app.data.local.VaultDatabase
 import com.vaultkeeper.app.security.KeystoreManager
 import com.vaultkeeper.app.security.VaultSession
@@ -55,10 +57,14 @@ object DatabaseModule {
             .addMigrations(
                 CredentialsMigration1To2(keystoreManager),
                 CredentialsMigration2To3(),
+                CredentialsMigration3To4(),
             )
             .build()
     }
 
     @Provides
     fun provideCredentialDao(database: VaultDatabase): CredentialDao = database.credentialDao()
+
+    @Provides
+    fun provideGroupDao(database: VaultDatabase): GroupDao = database.groupDao()
 }

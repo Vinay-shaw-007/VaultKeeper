@@ -1,7 +1,11 @@
 package com.vaultkeeper.app.data.repository
 
 import com.vaultkeeper.app.data.local.CredentialEntity
+import com.vaultkeeper.app.data.local.CredentialWithGroup
+import com.vaultkeeper.app.data.local.GroupEntity
+import com.vaultkeeper.app.data.local.GroupWithCount
 import com.vaultkeeper.app.domain.model.Credential
+import com.vaultkeeper.app.domain.model.CredentialGroup
 import com.vaultkeeper.app.security.EncryptedPayload
 import com.vaultkeeper.app.security.KeystoreManager
 
@@ -21,16 +25,18 @@ import com.vaultkeeper.app.security.KeystoreManager
 // no longer tell whether what they received was encrypted. Doing it in the one class that owns
 // the entity-to-domain boundary means there is exactly one path in and one path out.
 
-/** Decrypts the stored password and widens the row into the domain model. */
-internal fun CredentialEntity.toDomain(keystore: KeystoreManager): Credential = Credential(
-    id = id,
-    siteName = siteName,
-    siteUrl = siteUrl,
-    username = username,
-    password = String(keystore.decrypt(EncryptedPayload.fromBase64String(encryptedPassword))),
-    group = group,
-    createdAtEpochMillis = createdAt,
-    updatedAtEpochMillis = updatedAt,
+/** Decrypts the stored password and widens the joined row into the domain model. */
+internal fun CredentialWithGroup.toDomain(keystore: KeystoreManager): Credential = Credential(
+    id = credential.id,
+    siteName = credential.siteName,
+    siteUrl = credential.siteUrl,
+    username = credential.username,
+    password = String(
+        keystore.decrypt(EncryptedPayload.fromBase64String(credential.encryptedPassword)),
+    ),
+    group = group?.toDomain(),
+    createdAtEpochMillis = credential.createdAt,
+    updatedAtEpochMillis = credential.updatedAt,
 )
 
 /**
@@ -39,6 +45,10 @@ internal fun CredentialEntity.toDomain(keystore: KeystoreManager): Credential = 
  * Every call produces a different ciphertext for the same password, because the Keystore key is
  * created with randomized encryption required and so mints a fresh IV per operation. That is why
  * `encrypted_password` is never compared, searched, or used to detect "did this actually change".
+ *
+ * Only `group?.id` crosses back. The group's *name* is not written from here under any
+ * circumstances -- it belongs to the credential_groups row that owns it, and a credential carrying
+ * a name is a read convenience, never an instruction to create or rename anything.
  */
 internal fun Credential.toEntity(keystore: KeystoreManager): CredentialEntity = CredentialEntity(
     id = id,
@@ -46,7 +56,13 @@ internal fun Credential.toEntity(keystore: KeystoreManager): CredentialEntity = 
     siteUrl = siteUrl,
     username = username,
     encryptedPassword = keystore.encrypt(password.toByteArray()).toBase64String(),
-    group = group,
+    groupId = group?.id?.takeIf { it != CredentialGroup.NO_ID },
     createdAt = createdAtEpochMillis,
     updatedAt = updatedAtEpochMillis,
 )
+
+/** Groups carry nothing secret, so their mapping is a rename and nothing else. */
+internal fun GroupEntity.toDomain(): CredentialGroup = CredentialGroup(id = id, name = name)
+
+internal fun GroupWithCount.toDomain(): CredentialGroup =
+    CredentialGroup(id = id, name = name, credentialCount = credentialCount)

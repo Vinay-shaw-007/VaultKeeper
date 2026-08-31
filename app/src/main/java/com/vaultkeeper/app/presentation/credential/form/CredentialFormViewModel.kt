@@ -5,7 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vaultkeeper.app.domain.model.Credential
 import com.vaultkeeper.app.domain.model.CredentialField
-import com.vaultkeeper.app.domain.model.CredentialGroups
+import com.vaultkeeper.app.domain.model.CredentialGroup
 import com.vaultkeeper.app.domain.model.CredentialMatching
 import com.vaultkeeper.app.domain.model.DuplicateMatch
 import com.vaultkeeper.app.domain.repository.CredentialRepository
@@ -31,9 +31,17 @@ data class CredentialFormState(
     val siteUrl: String = "",
     val username: String = "",
     val password: String = "",
-    val group: String = "",
-    /** Groups already in the vault, offered in the dropdown so names stop forking by typo. */
-    val availableGroups: List<String> = emptyList(),
+    /** The group this credential will be filed under; null is ungrouped. */
+    val group: CredentialGroup? = null,
+    /**
+     * The groups that exist to choose from.
+     *
+     * LEARN: When this is empty the form shows no group control at all -- no field, no label, no
+     * helper text. Groups are made on the manage screen, so a picker here with nothing in it could
+     * not even be used, and every row a form carries that the user cannot act on is clutter that
+     * pushes the fields they came for further down the screen.
+     */
+    val availableGroups: List<CredentialGroup> = emptyList(),
     val duplicatePrompt: DuplicatePrompt? = null,
     val urlError: String? = null,
     val loading: Boolean = false,
@@ -43,7 +51,6 @@ data class CredentialFormState(
     val canSave: Boolean
         get() = username.isNotBlank() && password.isNotBlank() && urlError == null
 }
-
 
 /**
  * What the duplicate dialog needs to explain itself.
@@ -93,14 +100,24 @@ class CredentialFormViewModel @Inject constructor(
     /** Held across the dialog so the three answers act on exactly what was validated. */
     private var pendingCandidate: Credential? = null
 
-    // Collected for the whole life of the form rather than while-subscribed, because the dropdown
+    // Collected for the whole life of the form rather than while-subscribed, because the picker
     // needs the list the instant it is opened and this ViewModel dies with the screen anyway.
-    // Group names are not secrets -- unlike `credentials` on the list screen, nothing here is
-    // holding decrypted passwords open.
+    // Groups are not secrets -- unlike the list screen's credentials, nothing here holds a
+    // decrypted password open.
+    //
+    // The selection is reconciled on every emission because groups are managed on a *different*
+    // screen: a group chosen here can be deleted from under this form while it sits in the
+    // backstack, and saving against a deleted group would fail on the foreign key. Falling back to
+    // ungrouped is the recovery, and it is visible -- the picker simply reads "No group" again.
     init {
         viewModelScope.launch {
             getCredentialGroups().collect { groups ->
-                _state.update { it.copy(availableGroups = groups) }
+                _state.update { current ->
+                    val selected = current.group?.let { chosen ->
+                        groups.firstOrNull { it.id == chosen.id }
+                    }
+                    current.copy(availableGroups = groups, group = selected)
+                }
             }
         }
     }
@@ -125,14 +142,14 @@ class CredentialFormViewModel @Inject constructor(
             createdAt = existing.createdAtEpochMillis
             // copy() rather than a fresh CredentialFormState: the groups collector may already have
             // filled availableGroups, and building a new object from scratch would silently throw
-            // that away and leave the dropdown empty until the next database emission.
+            // that away and leave the picker empty until the next database emission.
             _state.update {
                 it.copy(
                     siteName = existing.siteName,
                     siteUrl = existing.siteUrl.orEmpty(),
                     username = existing.username,
                     password = existing.password,
-                    group = existing.group.orEmpty(),
+                    group = existing.group,
                     urlError = null,
                     loading = false,
                     editing = true,
@@ -147,14 +164,14 @@ class CredentialFormViewModel @Inject constructor(
 
     fun onPasswordChange(value: String) = _state.update { it.copy(password = value) }
 
-    fun onGroupChange(value: String) = _state.update { it.copy(group = value) }
+    /** Picks an existing group, or null to leave the credential ungrouped. Never creates one. */
+    fun onGroupChange(group: CredentialGroup?) = _state.update { it.copy(group = group) }
 
     fun onSiteUrlChange(value: String) = _state.update {
         it.copy(siteUrl = value, urlError = validateUrl(value))
     }
 
     fun onGeneratePassword() = _state.update { it.copy(password = passwordGenerator.generate()) }
-
 
     /**
      * Validates, then checks for an existing credential that looks like this one before writing.
@@ -252,10 +269,9 @@ class CredentialFormViewModel @Inject constructor(
         siteUrl = current.siteUrl.trim().ifBlank { null },
         username = current.username.trim(),
         password = current.password,
-        // Canonicalised, not merely trimmed: typing "prod" when the vault already holds "Prod"
-        // must join that group rather than fork a second one that renders as a duplicate header.
-        // See CredentialGroups for why this cannot live in the screen.
-        group = CredentialGroups.canonicalise(current.group, current.availableGroups),
+        // Whatever was picked, which is always a group that already exists -- this form has no way
+        // to invent one, and the mapper writes only its id.
+        group = current.group,
         // Preserved rather than restamped -- the use-case refuses to invent a creation date, and
         // losing it would corrupt the "oldest updated" ordering.
         createdAtEpochMillis = createdAt,

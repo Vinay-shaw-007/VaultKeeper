@@ -13,14 +13,6 @@ interface CredentialRepository {
     fun search(query: String): Flow<List<Credential>>
     fun observeById(id: Long): Flow<Credential?>
 
-    /**
-     * Every distinct group name in the vault, ungrouped rows excluded, ordered case-insensitively.
-     *
-     * Derived rather than stored: there is no groups table, so this is a DISTINCT over the column.
-     * See Credential.group for why that trade was made.
-     */
-    fun observeGroups(): Flow<List<String>>
-
     suspend fun getById(id: Long): Credential?
 
     /**

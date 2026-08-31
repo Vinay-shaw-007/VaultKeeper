@@ -2,7 +2,9 @@ package com.vaultkeeper.app.presentation.credential.form
 
 import com.vaultkeeper.app.domain.model.Credential
 import com.vaultkeeper.app.domain.model.CredentialField
+import com.vaultkeeper.app.domain.model.CredentialGroup
 import com.vaultkeeper.app.domain.repository.FakeCredentialRepository
+import com.vaultkeeper.app.domain.repository.FakeGroupRepository
 import com.vaultkeeper.app.domain.usecase.AddCredentialUseCase
 import com.vaultkeeper.app.domain.usecase.FindDuplicateCredentialsUseCase
 import com.vaultkeeper.app.domain.usecase.GetCredentialGroupsUseCase
@@ -36,6 +38,9 @@ class CredentialFormViewModelTest {
 
     private val dispatcher = StandardTestDispatcher()
     private val repository = FakeCredentialRepository()
+    private val groupRepository = FakeGroupRepository()
+
+    private val production = CredentialGroup(id = 1, name = "Production")
 
     @Before
     fun setUp() {
@@ -52,7 +57,7 @@ class CredentialFormViewModelTest {
         addCredential = AddCredentialUseCase(repository),
         findDuplicates = FindDuplicateCredentialsUseCase(repository),
         updateCredential = UpdateCredentialUseCase(repository),
-        getCredentialGroups = GetCredentialGroupsUseCase(repository),
+        getCredentialGroups = GetCredentialGroupsUseCase(groupRepository),
         passwordGenerator = PasswordGenerator(),
     )
 
@@ -61,7 +66,7 @@ class CredentialFormViewModelTest {
         siteName: String = "Deploy key",
         username: String = "svc@example.com",
         password: String = "hunter2",
-        group: String = "",
+        group: CredentialGroup? = null,
     ) {
         viewModel.onSiteNameChange(siteName)
         viewModel.onUsernameChange(username)
@@ -70,48 +75,25 @@ class CredentialFormViewModelTest {
     }
 
     @Test
-    fun `a new credential is saved with its group`() = runTest(dispatcher) {
+    fun `a new credential is saved into the group that was picked`() = runTest(dispatcher) {
+        groupRepository.stored.value = listOf(production)
         val viewModel = viewModel()
         runCurrent()
 
-        fill(viewModel, group = "Production")
+        fill(viewModel, group = production)
         viewModel.onSave()
         runCurrent()
 
-        assertEquals("Production", repository.stored.value.single().group)
+        assertEquals(production, repository.stored.value.single().group)
     }
 
     @Test
-    fun `a group differing only in case joins the one already in the vault`() =
-        runTest(dispatcher) {
-            repository.stored.value = listOf(
-                Credential(
-                    id = 1,
-                    siteName = "Existing",
-                    username = "someone",
-                    password = "pw",
-                    group = "Production",
-                ),
-            )
-            val viewModel = viewModel()
-            // The groups collector has to have run, or availableGroups is still empty and there is
-            // nothing to canonicalise against -- which is the bug this asserts against.
-            runCurrent()
-
-            fill(viewModel, group = "  production ")
-            viewModel.onSave()
-            runCurrent()
-
-            val saved = repository.stored.value.single { it.siteName == "Deploy key" }
-            assertEquals("Production", saved.group)
-        }
-
-    @Test
-    fun `a blank group is stored as no group at all`() = runTest(dispatcher) {
+    fun `picking no group stores no group`() = runTest(dispatcher) {
+        groupRepository.stored.value = listOf(production)
         val viewModel = viewModel()
         runCurrent()
 
-        fill(viewModel, group = "   ")
+        fill(viewModel, group = null)
         viewModel.onSave()
         runCurrent()
 
@@ -119,14 +101,48 @@ class CredentialFormViewModelTest {
     }
 
     @Test
+    fun `the form offers the groups that exist and nothing else`() = runTest(dispatcher) {
+        // Including an empty one: the picker lists what the user made, not what other credentials
+        // happen to mention. Under the old design an empty group could not have appeared here.
+        groupRepository.stored.value = listOf(production, CredentialGroup(id = 2, name = "Archive"))
+        val viewModel = viewModel()
+        runCurrent()
+
+        assertEquals(
+            listOf("Archive", "Production"),
+            viewModel.state.value.availableGroups.map { it.name },
+        )
+    }
+
+    @Test
+    fun `a group deleted while the form is open is dropped from the selection`() =
+        runTest(dispatcher) {
+            groupRepository.stored.value = listOf(production)
+            val viewModel = viewModel()
+            runCurrent()
+            fill(viewModel, group = production)
+
+            // Groups are managed on another screen, so this really can happen underneath the form.
+            // Saving against a deleted group would fail on the foreign key; falling back to
+            // ungrouped is visible in the picker and costs nothing else that was typed.
+            groupRepository.delete(production.id)
+            runCurrent()
+
+            assertNull(viewModel.state.value.group)
+            assertEquals("hunter2", viewModel.state.value.password)
+        }
+
+    @Test
     fun `loading an existing credential fills its group into the form`() = runTest(dispatcher) {
+        val staging = CredentialGroup(id = 5, name = "Staging")
+        groupRepository.stored.value = listOf(staging)
         repository.stored.value = listOf(
             Credential(
                 id = 7,
                 siteName = "Staging API",
                 username = "svc",
                 password = "pw",
-                group = "Staging",
+                group = staging,
             ),
         )
         val viewModel = viewModel()
@@ -134,16 +150,17 @@ class CredentialFormViewModelTest {
         viewModel.load(7L)
         runCurrent()
 
-        assertEquals("Staging", viewModel.state.value.group)
-        // load() copies onto the current state rather than replacing it, so the dropdown's list
+        assertEquals(staging, viewModel.state.value.group)
+        // load() copies onto the current state rather than replacing it, so the picker's list
         // survives the load instead of being blanked by it.
-        assertEquals(listOf("Staging"), viewModel.state.value.availableGroups)
+        assertEquals(listOf("Staging"), viewModel.state.value.availableGroups.map { it.name })
     }
+
 
     private fun storedDuplicate(
         id: Long = 9,
         password: String = "the stored password",
-        group: String? = null,
+        group: CredentialGroup? = null,
     ) = Credential(
         id = id,
         siteName = "Deploy key",
@@ -174,11 +191,11 @@ class CredentialFormViewModelTest {
 
     @Test
     fun `the prompt names the fields an update would rewrite`() = runTest(dispatcher) {
-        repository.stored.value = listOf(storedDuplicate(group = "Production"))
+        repository.stored.value = listOf(storedDuplicate(group = production))
         val viewModel = viewModel()
         runCurrent()
 
-        fill(viewModel, group = "Production")
+        fill(viewModel, group = production)
         viewModel.onSave()
         runCurrent()
 
@@ -224,7 +241,7 @@ class CredentialFormViewModelTest {
         val viewModel = viewModel()
         runCurrent()
 
-        fill(viewModel, group = "Production")
+        fill(viewModel, group = production)
         viewModel.onSave()
         runCurrent()
         viewModel.onUpdateExisting()
@@ -232,7 +249,7 @@ class CredentialFormViewModelTest {
 
         val stored = repository.stored.value.single()
         assertEquals("hunter2", stored.password)
-        assertEquals("Production", stored.group)
+        assertEquals(production, stored.group)
         // The id and the creation date belong to the row that was already there, so this is an
         // update of that credential rather than a delete and re-add wearing its values.
         assertEquals(9L, stored.id)
@@ -246,7 +263,7 @@ class CredentialFormViewModelTest {
         val viewModel = viewModel()
         runCurrent()
 
-        fill(viewModel, group = "Staging")
+        fill(viewModel, group = CredentialGroup(id = 5, name = "Staging"))
         viewModel.onSave()
         runCurrent()
         viewModel.onDismissDuplicate()
@@ -254,7 +271,7 @@ class CredentialFormViewModelTest {
 
         assertNull(viewModel.state.value.duplicatePrompt)
         assertEquals(1, repository.stored.value.size)
-        assertEquals("Staging", viewModel.state.value.group)
+        assertEquals("Staging", viewModel.state.value.group?.name)
         // loading has to come back down, or the Save button stays disabled forever.
         assertFalse(viewModel.state.value.loading)
     }

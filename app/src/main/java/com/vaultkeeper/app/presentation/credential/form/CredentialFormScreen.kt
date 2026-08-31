@@ -43,6 +43,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vaultkeeper.app.R
 import com.vaultkeeper.app.domain.model.Credential
 import com.vaultkeeper.app.domain.model.CredentialField
+import com.vaultkeeper.app.domain.model.CredentialGroup
 import com.vaultkeeper.app.domain.model.DuplicateMatch
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 
@@ -107,7 +108,7 @@ private fun CredentialFormContent(
     state: CredentialFormState,
     onSiteNameChange: (String) -> Unit,
     onSiteUrlChange: (String) -> Unit,
-    onGroupChange: (String) -> Unit,
+    onGroupChange: (CredentialGroup?) -> Unit,
     onUsernameChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
     onGeneratePassword: () -> Unit,
@@ -145,11 +146,15 @@ private fun CredentialFormContent(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        GroupField(
-            group = state.group,
-            availableGroups = state.availableGroups,
-            onGroupChange = onGroupChange,
-        )
+        // Absent entirely until a group exists to pick, which is the point: groups are made on the
+        // manage screen, so a picker here with nothing in it would be a row the user cannot use.
+        if (state.availableGroups.isNotEmpty()) {
+            GroupField(
+                group = state.group,
+                availableGroups = state.availableGroups,
+                onGroupChange = onGroupChange,
+            )
+        }
 
         OutlinedTextField(
             value = state.username,
@@ -208,72 +213,58 @@ private fun CredentialFormContent(
 }
 
 /**
- * A group name that can be picked from what the vault already holds, or typed fresh.
+ * Picks one of the groups the user has already made, or none.
  *
- * LEARN: Deliberately not a plain text field, and not a closed picker either. Free text alone gives
- * a vault holding "Prod", "prod " and "Production" within a week -- three headers that look like
- * one mistake because they are. A closed list alone cannot create the first group, or the fourth,
- * without a separate "manage groups" screen that this app does not need. The editable combo box is
- * the shape that makes reusing an existing name the path of least effort while leaving a new one
- * one keystroke away. The last defence against near-duplicates is CredentialGroups.canonicalise on
- * save, because a user can always type past any UI.
+ * LEARN: Selection only -- no typing, no "create new" entry. Groups are created and named on the
+ * manage screen, and keeping creation out of this form is what stopped a group from being invented
+ * by a typo: under the previous design this was a free-text box, so "Bankng" silently became a
+ * fourth group that looked like a real one in every list until somebody noticed.
+ *
+ * PrimaryNotEditable rather than PrimaryEditable, because a read-only anchor should open the menu
+ * when tapped instead of raising a keyboard for a field that accepts no keys.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun GroupField(
-    group: String,
-    availableGroups: List<String>,
-    onGroupChange: (String) -> Unit,
+    group: CredentialGroup?,
+    availableGroups: List<CredentialGroup>,
+    onGroupChange: (CredentialGroup?) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
 
-    // Nothing to drop down from until the vault holds a group, so the first credential ever added
-    // sees an ordinary text field rather than a control that opens onto an empty list.
-    val offersMenu = availableGroups.isNotEmpty()
-
     ExposedDropdownMenuBox(
-        expanded = expanded && offersMenu,
+        expanded = expanded,
         onExpandedChange = { expanded = it },
     ) {
         OutlinedTextField(
-            value = group,
-            onValueChange = onGroupChange,
+            value = group?.name ?: NO_GROUP_LABEL,
+            onValueChange = {},
+            readOnly = true,
             label = { Text("Group") },
-            supportingText = { Text("Optional - e.g. Production, Development") },
+            supportingText = { Text("Optional") },
             singleLine = true,
-            trailingIcon = {
-                if (offersMenu) {
-                    // SecondaryEditable so tapping the arrow opens the list instead of putting the
-                    // cursor in the field: on an editable anchor those are two different intents.
-                    ExposedDropdownMenuDefaults.TrailingIcon(
-                        expanded = expanded,
-                        modifier = Modifier.menuAnchor(
-                            ExposedDropdownMenuAnchorType.SecondaryEditable,
-                        ),
-                    )
-                }
-            },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
                 .fillMaxWidth()
-                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable),
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
         )
 
         ExposedDropdownMenu(
-            expanded = expanded && offersMenu,
+            expanded = expanded,
             onDismissRequest = { expanded = false },
         ) {
             DropdownMenuItem(
-                text = { Text("No group") },
+                text = { Text(NO_GROUP_LABEL) },
                 onClick = {
-                    onGroupChange("")
+                    onGroupChange(null)
                     expanded = false
                 },
             )
-            availableGroups.forEach { name ->
+            availableGroups.forEach { candidate ->
                 DropdownMenuItem(
-                    text = { Text(name) },
+                    text = { Text(candidate.name) },
                     onClick = {
-                        onGroupChange(name)
+                        onGroupChange(candidate)
                         expanded = false
                     },
                 )
@@ -281,6 +272,8 @@ private fun GroupField(
         }
     }
 }
+
+private const val NO_GROUP_LABEL = "No group"
 
 /**
  * The duplicate warning: what already exists, why it matched, and the three ways out.
@@ -400,8 +393,11 @@ private fun CredentialFormContentPreview() {
                 siteUrl = "not a url",
                 username = "vinay@example.com",
                 password = "hunter2",
-                group = "Production",
-                availableGroups = listOf("Development", "Production"),
+                group = CredentialGroup(id = 2, name = "Production"),
+                availableGroups = listOf(
+                    CredentialGroup(id = 1, name = "Development"),
+                    CredentialGroup(id = 2, name = "Production"),
+                ),
                 urlError = "Not a valid URL",
             ),
             onSiteNameChange = {},
@@ -428,7 +424,7 @@ private fun DuplicateCredentialDialogPreview() {
                         siteUrl = "https://github.com",
                         username = "vinay@example.com",
                         password = "stored",
-                        group = "Production",
+                        group = CredentialGroup(id = 2, name = "Production"),
                     ),
                     matchedOnSiteName = true,
                     matchedOnHost = true,

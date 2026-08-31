@@ -3,6 +3,7 @@ package com.vaultkeeper.app.domain.usecase
 import com.vaultkeeper.app.domain.export.DocumentStore
 import com.vaultkeeper.app.domain.export.VaultExportCodec
 import com.vaultkeeper.app.domain.repository.CredentialRepository
+import com.vaultkeeper.app.domain.repository.GroupRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 
@@ -21,6 +22,7 @@ import kotlinx.coroutines.withContext
 // scheduler rather than race a real background thread.
 class ExportVaultUseCase(
     private val repository: CredentialRepository,
+    private val groupRepository: GroupRepository,
     private val codec: VaultExportCodec,
     private val documentStore: DocumentStore,
     private val dispatcher: CoroutineDispatcher,
@@ -42,7 +44,11 @@ class ExportVaultUseCase(
             // backup and leave the user believing their vault was saved somewhere.
             if (credentials.isEmpty()) return@withContext ExportResult.EmptyVault
 
-            val bytes = codec.encrypt(credentials, passphrase)
+            // Every group, not only the ones in use: an empty group is still something the user
+            // made, and a backup that quietly drops it does not restore the vault they had.
+            val groupNames = groupRepository.getAll().map { it.name }
+
+            val bytes = codec.encrypt(credentials, groupNames, passphrase)
             try {
                 documentStore.write(uri, bytes)
             } catch (e: Exception) {
