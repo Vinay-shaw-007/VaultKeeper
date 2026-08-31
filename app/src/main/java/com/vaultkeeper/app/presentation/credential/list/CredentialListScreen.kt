@@ -355,11 +355,19 @@ private fun LazyListScope.groupSection(
 /**
  * A group header: a chevron, the name, and how many are in it.
  *
- * LEARN: Two backgrounds, and both are doing something. The outer Surface is opaque in the list's
- * own colour because a sticky header has rows scrolling *underneath* it -- a transparent one turns
- * into unreadable overlapping text at exactly the moment it is working. The inner rounded fill is
- * what makes the header read as a divider between groups rather than as another row, which is what
- * a plain coloured line failed to do against this app's near-black surface.
+ * LEARN: A sticky header has rows scrolling *underneath* it, so it must paint something opaque or
+ * it turns into unreadable overlapping text at exactly the moment it is working. What it paints has
+ * to be the list's own backdrop, which is the Scaffold's containerColor -- `background`, not
+ * `surface`. Those two are the same value in many schemes and are emphatically not here: Samsung's
+ * dynamic dark scheme on the test device resolves background to #010102 and surface to #17171A, so
+ * a header backed with `surface` drew a visible grey band across an otherwise black list.
+ *
+ * LEARN: There used to be a second, inner surfaceVariant fill on top of that, to make the header
+ * read as a divider between groups rather than as another row. It did the opposite: the rows below
+ * are Cards, themselves a raised neutral, so a filled bar among them read as one more card. The
+ * separation now comes from colour and weight -- the chevron and the name in the primary tint that
+ * nothing else in the list uses -- which distinguishes the header from the cards instead of
+ * competing with them.
  */
 @Composable
 private fun GroupHeader(
@@ -373,44 +381,37 @@ private fun GroupHeader(
         label = "group chevron",
     )
 
-    Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+    Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 4.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant)
                 .clickable(onClick = onToggle)
-                .padding(start = 8.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                .padding(start = 4.dp, end = 8.dp, top = 8.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 painter = painterResource(R.drawable.ic_expand_more),
                 contentDescription = if (expanded) "Collapse $title" else "Expand $title",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.rotate(rotation),
             )
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
                     .weight(1f)
                     .padding(start = 4.dp),
             )
-            // A pill rather than a bare number: at the end of a filled bar a loose digit reads as
-            // part of the group's name.
-            Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                shape = RoundedCornerShape(8.dp),
-            ) {
-                Text(
-                    text = count.toString(),
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                )
-            }
+            // The count still has to be told apart from the name beside it, but with the bar gone
+            // it no longer needs a container of its own to manage that: a muted label at the far
+            // end reads as a count, and one fewer filled shape is the point of the change.
+            Text(
+                text = count.toString(),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

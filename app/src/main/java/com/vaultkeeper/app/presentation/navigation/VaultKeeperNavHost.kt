@@ -14,6 +14,7 @@ import com.vaultkeeper.app.presentation.credential.form.CredentialFormScreen
 import com.vaultkeeper.app.presentation.credential.list.CredentialListScreen
 import com.vaultkeeper.app.presentation.lock.LockScreen
 import com.vaultkeeper.app.presentation.lock.SetPinScreen
+import com.vaultkeeper.app.presentation.onboarding.OnboardingScreen
 
 // LEARN: The whole navigation graph in one file, so the set of reachable destinations is auditable
 // at a glance — for a password manager that matters, since "can this screen be reached before the
@@ -32,6 +33,8 @@ import com.vaultkeeper.app.presentation.lock.SetPinScreen
 // walk backwards into vault screens without re-authenticating. The same reasoning applies to
 // SET_PIN: once a PIN exists, its creation screen must be unreachable, which is the graph-level
 // half of "SetPinScreen appears only once" (MainActivity's isPinSet() check is the other half).
+// ONBOARDING is the one destination that sits ahead of the lock, and the only one that may: it is
+// composed before a key exists, so there is nothing behind it to protect.
 @Composable
 fun VaultKeeperNavHost(
     navController: NavHostController,
@@ -43,6 +46,20 @@ fun VaultKeeperNavHost(
         startDestination = startDestination,
         modifier = modifier,
     ) {
+        composable(VaultRoute.ONBOARDING) {
+            OnboardingScreen(
+                // Both Skip and the final CTA land here, and both pop onboarding inclusively for
+                // the same reason SET_PIN and LOCK do: a first-run explainer left on the back
+                // stack means the back gesture from PIN creation walks into it, and the user is
+                // then swiping through five pages to get back to a screen they had already
+                // reached. It has no second life -- once a PIN exists nothing routes here again.
+                onFinished = {
+                    navController.navigate(VaultRoute.SET_PIN) {
+                        popUpTo(VaultRoute.ONBOARDING) { inclusive = true }
+                    }
+                },
+            )
+        }
         composable(VaultRoute.SET_PIN) {
             SetPinScreen(
                 onPinSet = {

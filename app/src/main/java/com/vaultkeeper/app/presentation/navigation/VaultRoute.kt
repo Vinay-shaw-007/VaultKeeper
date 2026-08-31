@@ -11,6 +11,16 @@ object VaultRoute {
 
     const val ARG_ID: String = "id"
 
+    /**
+     * First-run introduction, shown ahead of [SET_PIN] and never again.
+     *
+     * No stored "already seen" flag decides this: MainActivity sends a launch here on exactly the
+     * condition that would otherwise send it to SET_PIN, so a vault existing *is* the record that
+     * onboarding happened. It reveals nothing -- it is composed before any key exists -- which is
+     * why it is the one destination allowed to sit ahead of the lock.
+     */
+    const val ONBOARDING: String = "onboarding"
+
     /** First-run only. Which of SET_PIN and LOCK opens the app is decided in MainActivity. */
     const val SET_PIN: String = "set_pin"
 

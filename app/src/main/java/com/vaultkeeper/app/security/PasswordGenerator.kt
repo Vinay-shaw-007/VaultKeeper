@@ -62,5 +62,15 @@ class PasswordGenerator {
         private const val SYMBOLS = "!#$%&()*+,-./:;<=>?@[]^_{|}~"
 
         private val ALPHABETS = listOf(UPPERCASE, LOWERCASE, DIGITS, SYMBOLS)
+
+        /**
+         * Size of the combined alphabet every character is drawn from.
+         *
+         * Derived from [ALPHABETS] rather than written down, so changing a character class cannot
+         * leave a stale number behind. Public because the onboarding screen states the resulting
+         * entropy on screen, and a figure quoted to the user has to be the one this code actually
+         * produces.
+         */
+        val ALPHABET_SIZE: Int = ALPHABETS.sumOf { it.length }
     }
 }

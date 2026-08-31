@@ -68,7 +68,13 @@ class MainActivity : FragmentActivity() {
         // activity. Making it the NavHost's start destination -- rather than something LockScreen
         // could navigate to -- is what guarantees PIN creation is reachable only when no PIN
         // exists. isPinSet() reads a single preference, cheap enough for onCreate.
-        val startDestination = if (pinManager.isPinSet()) VaultRoute.LOCK else VaultRoute.SET_PIN
+        //
+        // The same single condition also chooses onboarding, which is why the first-run intro
+        // needs no "already seen" flag of its own: a stored PIN is the record that onboarding
+        // happened, so the two cannot disagree, and clearing app data correctly shows it again.
+        // Onboarding leads into SET_PIN, so the first run is onboarding -> set_pin -> lock -> list.
+        val startDestination =
+            if (pinManager.isPinSet()) VaultRoute.LOCK else VaultRoute.ONBOARDING
 
         enableEdgeToEdge()
         setContent {
