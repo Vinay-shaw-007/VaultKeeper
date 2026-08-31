@@ -1,0 +1,28 @@
+<!--
+  LEARN: The themed-icon layer. On Android 13+ with themed icons switched on, the launcher
+  ignores both other layers, derives a background and a foreground colour from the user's
+  wallpaper, and stencils this drawable in that foreground colour. That is the "dynamic"
+  half of the icon, and it is the same Material You palette the app's own theme already
+  follows — so the icon on the home screen and the app behind it are tinted from one
+  source.
+
+  Flat black, and that is not a colour choice: whatever is declared here is discarded and
+  replaced by the system tint. What matters is only which pixels are opaque. Hence a
+  single fill, no gradient (it would be flattened anyway) and no second colour (there is
+  nowhere for it to go). The keyhole survives because it is a hole in the silhouette
+  rather than a shape drawn over it — see the note in values/icon_paths.xml.
+
+  The path is shared with ic_launcher_foreground rather than copied, so the themed icon
+  cannot quietly drift from the one almost nobody on the team has switched on.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <path
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="@string/ic_launcher_shield_path" />
+</vector>

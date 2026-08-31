@@ -17,3 +17,10 @@ local.properties
 # Kotlin 2.x compiler session files
 .kotlin
 /.idea/deploymentTargetSelector.xml
+
+# Release signing. A committed keystore cannot be un-committed -- rewriting history does
+# not recall the copies, so the only real fix is generating a new key, which is possible
+# for an upload key under Play App Signing and impossible for an app signing key.
+*.jks
+*.keystore
+keystore.properties

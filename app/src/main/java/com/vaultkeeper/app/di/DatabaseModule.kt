@@ -3,12 +3,8 @@ package com.vaultkeeper.app.di
 import android.content.Context
 import androidx.room.Room
 import com.vaultkeeper.app.data.local.CredentialDao
-import com.vaultkeeper.app.data.local.CredentialsMigration1To2
-import com.vaultkeeper.app.data.local.CredentialsMigration2To3
-import com.vaultkeeper.app.data.local.CredentialsMigration3To4
 import com.vaultkeeper.app.data.local.GroupDao
 import com.vaultkeeper.app.data.local.VaultDatabase
-import com.vaultkeeper.app.security.KeystoreManager
 import com.vaultkeeper.app.security.VaultSession
 import dagger.Module
 import dagger.Provides
@@ -35,7 +31,6 @@ object DatabaseModule {
     fun provideVaultDatabase(
         @ApplicationContext context: Context,
         session: VaultSession,
-        keystoreManager: KeystoreManager,
     ): VaultDatabase {
         // LEARN: The passphrase comes from the unlocked session, not from storage. That single
         // change is what makes the lock screen cryptographic rather than cosmetic: there is no
@@ -49,16 +44,25 @@ object DatabaseModule {
 
         return Room.databaseBuilder(context, VaultDatabase::class.java, VaultDatabase.FILE_NAME)
             .openHelperFactory(factory)
-            // No destructive fallback. Every schema change from here needs a Migration listed
-            // here, and a missing one now fails loudly at open time instead of silently emptying
-            // the vault. CredentialsMigration1To2 needs the Keystore because version 1 stored
-            // passwords in plaintext and version 2 stores them encrypted; 2To3 needs nothing
-            // beyond SQL, because adding group_name transforms no data that already exists.
-            .addMigrations(
-                CredentialsMigration1To2(keystoreManager),
-                CredentialsMigration2To3(),
-                CredentialsMigration3To4(),
-            )
+            // LEARN: No .addMigrations here, and no fallbackToDestructiveMigration either -- and
+            // the second absence is the deliberate one.
+            //
+            // There is nothing to migrate *from*. The schema reached version 4 during development
+            // and was collapsed back to a single version 1 before the first release, because a
+            // migration carries a real user's data across a schema change and this app has never
+            // had a released version, so no version 1, 2 or 3 database has ever existed outside
+            // this repository's own devices. Keeping three migrations and their 300-line test to
+            // serve nobody would have meant maintaining them through every future schema change.
+            // The one thing worth rescuing from that suite -- the proof that ON DELETE SET NULL is
+            // genuinely in force -- moved to VaultSchemaTest, which needs no migration to assert
+            // it.
+            //
+            // That reasoning expires the moment this ships. From the first Play release onward
+            // every schema change needs a Migration added here, because from then on there are
+            // databases in the world that this build did not create. The missing destructive
+            // fallback is what enforces that: a schema change without a migration fails loudly
+            // when the database opens, rather than silently emptying a vault the user cannot
+            // recover except from an export file.
             .build()
     }
 

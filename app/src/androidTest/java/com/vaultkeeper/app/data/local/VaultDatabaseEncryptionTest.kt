@@ -3,8 +3,6 @@ package com.vaultkeeper.app.data.local
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.vaultkeeper.app.security.AndroidKeystoreKeyProvider
-import com.vaultkeeper.app.security.KeystoreManager
 import kotlinx.coroutines.runBlocking
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import org.junit.Assert.assertEquals
@@ -33,12 +31,16 @@ class VaultDatabaseEncryptionTest {
         // Normally done in VaultKeeperApplication.onCreate; repeated calls are a no-op.
         System.loadLibrary("sqlcipher")
 
-        val keystoreManager = KeystoreManager(AndroidKeystoreKeyProvider())
         // A fixed passphrase rather than the vault session's: this test is about the storage
         // layer, and going through the real unlock would need a PIN and a fingerprint.
+        //
+        // No .addMigrations: this test creates its database rather than upgrading one, so the
+        // migration it used to register never ran. That made it a silent dependency on migration
+        // code the schema collapse deleted -- and one `./gradlew build` cannot catch, because
+        // `assemble` skips the androidTest variant. Run compileDebugAndroidTestKotlin after
+        // touching anything these tests reference.
         return Room.databaseBuilder(context, VaultDatabase::class.java, TEST_DB)
             .openHelperFactory(SupportOpenHelperFactory(TEST_PASSPHRASE.toByteArray()))
-            .addMigrations(CredentialsMigration1To2(keystoreManager))
             .build()
     }
 

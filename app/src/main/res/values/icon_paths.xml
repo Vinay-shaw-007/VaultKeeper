@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  LEARN: The launcher icon's silhouette lives here as a string, not twice as literal
+  pathData, because it has to be drawn identically by two files: ic_launcher_foreground
+  (the coloured icon) and ic_launcher_monochrome (the Material You themed icon). Those two
+  are rendered in completely different places — the second only appears when a user turns
+  themed icons on — so a drift between them is a bug nobody on the team would ever see.
+  android:pathData accepts a string reference, so both files point at this one.
+
+  Geometry notes, since path data is unreadable by nature:
+
+  - The canvas is 108x108 and the whole shape sits inside the 66dp-diameter circle centred
+    at (54,54), which is the strictest mask a launcher may apply. The shoulders at
+    (74.4,37.85) are the furthest out, at 26 from centre against a budget of 33. Fitting
+    inside that budget is the requirement; sitting well inside it is the design. A first
+    pass filled the safe zone almost exactly and rendered as a shield jammed into its own
+    tile, because launchers draw every other icon with margin and the eye compares.
+  - The outline is seven straight segments, not curves: flat top, chamfered shoulders,
+    straight sides, hard point. A curved heraldic shield reads medieval; the facets are
+    what make it read as machined.
+  - The top edge is 34 wide against a maximum width of 41, so the shoulder chamfers are
+    small cuts rather than long diagonals. An earlier version made the top only 60% of the
+    widest point and the silhouette stopped reading as a shield at all — it read as a gem,
+    or a map pin. The shield is the whole trust cue; the facets are only the accent on it.
+  - The keyhole is a second subpath and the fill type is evenOdd, so it is a hole rather
+    than a drawn detail. That is what lets the monochrome layer work: the system paints one
+    flat tint over the whole silhouette, and anything drawn *on* the shield in a second
+    colour would vanish into it. A hole cannot vanish.
+  - The keyhole is one continuous subpath — circle flowing into stem — rather than a
+    circle plus an overlapping trapezoid. Under evenOdd two overlapping subpaths cancel,
+    so the obvious construction would punch the hole and then fill the overlap back in.
+  - The circle is four cubic segments rather than an A arc command. Both are legal
+    VectorDrawable syntax; cubics avoid depending on the arc-flag parsing, which is the
+    fiddliest corner of the path grammar.
+-->
+<resources>
+    <string name="ic_launcher_shield_path" translatable="false">M36.80,30.20 L71.20,30.20 L74.40,34.50 L74.40,55.70 L54.00,78.65 L33.60,55.70 L33.60,34.50 Z M56.30,54.85 C59.16,53.75 60.83,50.75 60.26,47.74 C59.70,44.72 57.07,42.53 54.00,42.53 C50.93,42.53 48.30,44.72 47.74,47.74 C47.17,50.75 48.84,53.75 51.71,54.85 L49.92,65.05 L58.08,65.05 Z</string>
+</resources>
