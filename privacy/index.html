@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VaultKeeper — Privacy Policy</title>
+<style>
+  :root {
+    --ground: #ffffff; --ink: #16181d; --ink-2: #4a4f5a; --line: #e2e5ea;
+    --accent: #2f4fd8; --panel: #f5f7fa;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: #101216; --ink: #e8eaee; --ink-2: #a6acb8; --line: #272b33;
+      --accent: #8ea4ff; --panel: #171a20;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--ground); color: var(--ink);
+    font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 56px 24px 96px; }
+  h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 8px; letter-spacing: -.02em; }
+  h2 { font-size: 1.2rem; margin: 40px 0 10px; letter-spacing: -.01em; }
+  .meta { color: var(--ink-2); font-size: .9rem; margin: 0 0 32px; }
+  p, li { color: var(--ink-2); }
+  p { margin: 0 0 14px; }
+  strong { color: var(--ink); font-weight: 600; }
+  ul { margin: 0 0 14px; padding-left: 22px; }
+  li { margin-bottom: 7px; }
+  code {
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    font-size: .875em; background: var(--panel); padding: 2px 5px; border-radius: 3px; color: var(--ink);
+  }
+  .lede {
+    background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--accent);
+    border-radius: 4px; padding: 18px 20px; margin: 0 0 8px;
+  }
+  .lede p:last-child { margin-bottom: 0; }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 40px 0; }
+  a { color: var(--accent); }
+  footer { color: var(--ink-2); font-size: .875rem; margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>Privacy Policy for VaultKeeper</h1>
+<p class="meta">Effective 1 September 2026 · Last updated 1 September 2026</p>
+
+<div class="lede">
+  <p><strong>VaultKeeper collects no data whatsoever.</strong> There is no account to create, no
+  analytics, no advertising, no crash reporting and no third-party SDK of any kind.</p>
+  <p>The app does not request permission to access the internet, so it has no technical ability to
+  transmit your information anywhere — this is a property of the app you can verify, not a promise
+  you have to take on trust.</p>
+</div>
+
+<h2>Who this policy covers</h2>
+<ul>
+  <li><strong>App:</strong> VaultKeeper (<code>com.vaultkeeper.app</code>)</li>
+  <li><strong>Developer:</strong> Vinay Shaw</li>
+  <li><strong>Contact:</strong> <a href="mailto:vinayshaw108@gmail.com">vinayshaw108@gmail.com</a></li>
+</ul>
+
+<h2>Information the app collects</h2>
+<p><strong>None.</strong> VaultKeeper does not collect, transmit, sell or share any information. It
+does not gather personal details, usage analytics, crash reports, device identifiers or an
+advertising ID. No information leaves your device through the app.</p>
+
+<h2>Information you store in the app</h2>
+<p>You may save site names, web addresses, usernames, passwords, group names and the dates entries
+were created and changed. This is your data. It is stored only in the app's private storage on your
+own device, and it is protected as follows:</p>
+<ul>
+  <li>The whole database is encrypted on disk with SQLCipher (AES-256).</li>
+  <li>Each password is <em>additionally</em> encrypted with AES-256-GCM, so it stays sealed even
+      while the vault is open.</li>
+  <li>The key that protects the database is held in the Android Keystore. It cannot be exported from
+      the device, and it is released only after you enter your PIN or present a registered
+      fingerprint.</li>
+  <li>Other apps on your device cannot read this storage.</li>
+</ul>
+<p>Because the encryption key is bound to your device and released only by your PIN or fingerprint,
+your stored passwords cannot be read without one of them — by anyone, including the developer.</p>
+
+<h2>Permissions the app requests</h2>
+<p>Three, in total:</p>
+<ul>
+  <li><code>USE_BIOMETRIC</code> and <code>USE_FINGERPRINT</code> — to offer fingerprint unlock.
+      The app never receives your fingerprint data. Android performs the match inside secure
+      hardware and returns only success or failure.</li>
+  <li><code>DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION</code> — an internal permission added
+      automatically by Android's own support libraries. It grants no access to anything.</li>
+</ul>
+<p>Notably absent is <code>INTERNET</code>. Without it, Android will not allow the app to open a
+network connection at all.</p>
+
+<h2>Cloud backup is switched off</h2>
+<p>The app sets <code>allowBackup="false"</code>, which instructs Android not to copy its data to
+Google Drive or any other backup service. Your vault is not included in your device backup.</p>
+
+<h2>Export files</h2>
+<p>You can export your vault to a file, and you choose where that file is saved. Before it is
+written, its contents are encrypted with a passphrase you choose, using PBKDF2-HMAC-SHA256 at
+600,000 iterations and AES-256-GCM.</p>
+<p>Once the file exists, it is under your control, not the app's. If you place it in cloud storage
+or send it to yourself, the privacy terms of that service apply to it. <strong>If you lose the
+passphrase, the file cannot be recovered</strong> — there is no backdoor and no recovery service,
+and the developer cannot help.</p>
+
+<h2>Clipboard</h2>
+<p>When you copy a username or password, it is placed on your device's system clipboard, and the app
+clears it automatically about 30 seconds later. While an item is on the clipboard, other apps may be
+able to read it — that is how Android's clipboard works and is not specific to this app. On Android
+13 and later the app marks copied passwords as sensitive so they are hidden from the system's
+clipboard preview.</p>
+
+<h2>Third-party services</h2>
+<p>None. VaultKeeper includes no analytics, advertising, attribution or crash-reporting service. The
+open-source libraries it is built with — AndroidX and Jetpack Compose, Room, SQLCipher, Hilt and the
+Kotlin standard libraries — run entirely on your device and send nothing anywhere.</p>
+
+<h2>Children</h2>
+<p>VaultKeeper is not directed at children under 13. It collects no data from anyone, children
+included.</p>
+
+<h2>Deleting your data</h2>
+<p>Uninstalling the app permanently deletes the vault, the encryption keys and every setting. There
+is no copy anywhere else, so there is no account to close and no deletion request to submit. Export
+files you created yourself are unaffected by uninstalling and are yours to delete.</p>
+
+<h2>Security</h2>
+<p>The measures above are described honestly, but no software can be guaranteed perfectly secure.
+The protections here assume your device itself is not compromised: if someone has unlocked your
+phone, or the device has been rooted or modified, those protections can be weakened. Keep your
+device updated and locked, choose a PIN that is not easy to guess, and store export files and their
+passphrases separately.</p>
+
+<h2>Changes to this policy</h2>
+<p>Any changes will be published on this page with an updated effective date. Because the app
+collects nothing, a change would most likely reflect a new feature rather than a new use of data.</p>
+
+<h2>Contact</h2>
+<p>Questions about this policy or about privacy in the app can be sent to
+<a href="mailto:vinayshaw108@gmail.com">vinayshaw108@gmail.com</a>.</p>
+
+<footer>
+  VaultKeeper · Privacy Policy · Effective 1 September 2026
+</footer>
+
+</div>
+</body>
+</html>
