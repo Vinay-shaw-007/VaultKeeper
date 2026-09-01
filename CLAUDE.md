@@ -140,7 +140,7 @@ Play Store assets are *not* generated from this. The console wants a 512×512 32
 
 **Listing screenshots live in `playstore/screenshots/`, and they are padded rather than raw captures.** Play requires the longer side to be at most twice the shorter one; this device captures at 1080×2340, which is 2.17× and would be **rejected**. So each is padded to 1320×2340 (1.77×) with black side bars, which is invisible against the app's own near-black ground — cropping instead would have to eat either the app bar or the FAB. They are also written as 24-bit PNGs with no alpha channel, because Play rejects transparency. `playstore/pad-screenshots.ps1` does both. Capture with SysUI demo mode on (`settings put global sysui_demo_allowed 1`, then the `com.android.systemui.demo` broadcasts) to clear notification icons — note One UI honours the notification and battery commands but ignores the clock one.
 
-**Recapture before adding `FLAG_SECURE`, never after.** Once it is set the device cannot screenshot the app at all, including for the listing.
+**`FLAG_SECURE` is now set, so the device can no longer capture the app** — the screenshots in `playstore/screenshots/` were taken in the window before it landed. Retaking them means temporarily removing the `window.setFlags` call in `MainActivity.onCreate`; there is no build-variant escape hatch, deliberately (see the comment there).
 
 **Encryption.** `net.zetetic:sqlcipher-android` (4.18.0), *not* the end-of-life `net.zetetic:android-database-sqlcipher` (4.5.4, 2022). Consequences of that choice that will trip up anyone following older SQLCipher tutorials:
 
@@ -195,6 +195,10 @@ So both `Cipher.init` calls pass an explicit `OAEPParameterSpec(..., MGF1Paramet
 **Testability seams.** `PinStore` and `BiometricHelper` are interfaces for the same reason `KeyProvider` is: `SharedPreferences` and `BiometricManager` do not exist on a JVM, and without the split the PBKDF2 code and the whole lockout state machine could only be tested on a device. `PinManager` also takes its `CoroutineDispatcher`, so `LockViewModelTest` can put the hashing and `viewModelScope` on one test scheduler and run the 30-second countdown in virtual time.
 
 **Raw PINs never reach a ViewModel field.** Entered digits live in the screen's `remember` state and are passed as call arguments only. Note `remember`, *not* `rememberSaveable` — saved instance state is written to disk by the framework, so a saveable PIN would be a plaintext PIN on disk.
+
+**`FLAG_SECURE` is set on the activity window, unconditionally.** Set in `MainActivity.onCreate` before anything is drawn, it makes the OS refuse screenshots and screen recording — but the leak it actually closes is the **recents thumbnail**, which otherwise holds a picture of decrypted passwords in system storage, readable by anyone who picks up an unlocked phone. Verified on hardware: with it set, `adb exec-out screencap` returns a frame that is black everywhere the app draws, and `dumpsys window` shows `fl=…2100`, which carries `0x2000`.
+
+It is deliberately **not** gated on `BuildConfig.DEBUG`. Gating is the obvious convenience — it would keep screenshots available during development — but it makes the build under development behave differently from the one users run, so anything the flag breaks (an OEM quirk, screen mirroring, Cast) would surface only after release. That is backwards for a security flag. Note what it does *not* affect: the accessibility tree is unchanged, so `uiautomator dump` still works and UI automation is unharmed; only pixel capture is blocked.
 
 **Backups are off** (`allowBackup="false"`; the two placeholder rules XMLs were deleted). This is not a style choice — it fixes a fault observed on a real device. With backup on, Android uploaded `databases/vaultkeeper.db` **and** `shared_prefs/vault_keys.xml` (the wrapped SQLCipher passphrase) to Google's cloud, then auto-restored both on the next install:
 
