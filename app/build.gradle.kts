@@ -23,13 +23,59 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    buildTypes {
-        release {
-            optimization {
-                enable = false
+    signingConfigs {
+        // LEARN: The upload key's path and passwords come from ~/.gradle/gradle.properties,
+        // deliberately outside this repository. A committed keystore cannot be un-committed --
+        // rewriting history does not recall the copies other people have already cloned -- so
+        // the credentials never enter the project directory at all. .gitignore covers *.jks,
+        // *.keystore and keystore.properties as a second line of defence, not the first.
+        //
+        // The config is created only when those properties exist, so a clone without them still
+        // builds: assembleRelease produces an unsigned APK rather than failing. That is what
+        // lets R8's output be inspected on a machine that holds no signing secrets.
+        val storePath = providers.gradleProperty("vaultkeeperStoreFile").orNull
+        if (storePath != null) {
+            create("release") {
+                storeFile = file(storePath.replaceFirst("~", System.getProperty("user.home")))
+                storePassword = providers.gradleProperty("vaultkeeperStorePassword").orNull
+                keyAlias = providers.gradleProperty("vaultkeeperKeyAlias").orNull
+                keyPassword = providers.gradleProperty("vaultkeeperKeyPassword").orNull
             }
         }
     }
+
+    buildTypes {
+        release {
+            // Null until the upload key exists, which leaves the artifact unsigned rather than
+            // failing the build. Play requires a signed bundle; an unsigned APK is good only for
+            // reading what R8 did to it.
+            signingConfig = signingConfigs.findByName("release")
+
+            // LEARN: R8. The keep rules this app depends on are not in src/main/keepRules --
+            // that file carries no rules at all. They arrive as consumer rules inside the
+            // dependencies: sqlcipher-android ships a proguard.txt keeping net.zetetic.** and
+            // its native methods, because the JNI binds by exact class and method name; and
+            // kotlinx-serialization ships R8-specific rules that keep the generated $$serializer
+            // for every @Serializable class. Room, Hilt, Compose and biometric do the same.
+            //
+            // So do not reach for keepRules { ignoreAllExternalDependencies(true) } or
+            // ignoreFromAllExternalDependencies: those switches discard precisely the rules that
+            // make this safe. The failure they invite is the worst one available in this app --
+            // a stripped ExportPayload serializer lets exports keep succeeding and breaks only on
+            // import, months later, when the file is someone's only surviving copy.
+            //
+            // `enable` covers resources as well as code here: this build emitted
+            // outputs/mapping/release/resources.txt and ran convertShrunkResourcesToBinaryRelease,
+            // so the resource shrinker is live too rather than being a second switch. It does see
+            // the icon geometry -- resources.txt lists ic_launcher_shield_path as reachable from
+            // ic_launcher_foreground.xml -- which is the one resource in this project that nothing
+            // but an XML @string reference keeps alive.
+            optimization {
+                enable = true
+            }
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
