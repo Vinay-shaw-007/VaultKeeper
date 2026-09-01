@@ -125,5 +125,5 @@ description in particular.
 - **Tags:** password manager, security, privacy, offline
 - **Privacy policy URL:** https://vinay-shaw-007.github.io/vaultkeeper-privacy/
 - **Screenshots:** `playstore/screenshots/`, eight of them, already Play-compliant
-- **Feature graphic:** 1024×500 — **still needed**, no Gradle task produces it
+- **Feature graphic:** `playstore/feature-graphic.png`, 1024×500, 24-bit PNG. Rendered by `playstore/render-feature-graphic.ps1` from the same shield geometry and gradient stops as the launcher icon, so the store art cannot drift from the installed icon.
 - **App icon:** `playstore/icon-512.png`
