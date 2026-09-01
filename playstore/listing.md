@@ -1,0 +1,129 @@
+# Play Store listing copy
+
+Paste-ready. Play's limits are 30 characters for the title, 80 for the short
+description and 4000 for the full description; each block below is within them and
+the counts are noted so an edit can be checked.
+
+Nothing here is a claim the app cannot back up. Every security statement maps to
+something a reader could verify from the APK, which is the point — the whole
+positioning rests on being checkable rather than trusted.
+
+---
+
+## App name — 30 characters
+
+```
+VaultKeeper: Offline Passwords
+```
+
+Exactly 30, the maximum. `VaultKeeper: Password Manager` (29) is the obvious
+alternative and matches the higher-volume search term, but "password manager" is
+one of the most contested queries on the store and a new app with no install base
+will not rank for it. "Offline" is what the people who would actually choose this
+app are searching for, and there is far less competing for it.
+
+## Short description — 78 characters
+
+```
+No account, no sync, no internet permission. Passwords never leave your phone.
+```
+
+This is the line that appears under the icon in search results and it is doing the
+heaviest lifting in the listing. It leads with the permission claim because that is
+the one thing here no cloud competitor can copy.
+
+## Full description — 2,534 characters
+
+```
+VaultKeeper keeps your passwords on your phone and nowhere else.
+
+Most password managers ask you to trust a company with every credential you own.
+VaultKeeper asks you to trust very little, because it cannot send your data
+anywhere: the app does not request Android's INTERNET permission. You can check
+that yourself before installing — the permission list is three entries long, and
+none of them can reach a network.
+
+No account. No sign-up. No sync server. No subscription.
+
+
+HOW YOUR VAULT IS PROTECTED
+
+• The database is encrypted on disk with SQLCipher (AES-256)
+• Every password is encrypted a second time with AES-256-GCM, so it stays sealed
+  even while the vault is open
+• The key lives in the Android Keystore and cannot be copied off your device
+• Unlocking is real decryption, not a screen that could be bypassed — a wrong PIN
+  produces nothing at all
+• Five wrong attempts start a lockout that survives force-quitting the app
+• Fingerprint unlock uses Class 3 biometrics only, the strongest tier Android offers
+• Screenshots and the recent-apps preview are blocked, so your vault never appears
+  in a thumbnail
+• Android's cloud backup is switched off, so your vault is never uploaded to Drive
+
+
+WHAT YOU CAN DO
+
+• Save site names, addresses, usernames and passwords
+• Generate strong passwords — 16 characters, 103 bits of entropy
+• Organise entries into groups you create, with filter chips and collapsible sections
+• Search as you type
+• Sort by name, or by when entries were created or last changed
+• Get warned before saving a duplicate, with an explanation of why it matched
+• Copy a password to the clipboard — it clears itself after 30 seconds
+• Undo a deletion within four seconds
+
+
+MOVING TO A NEW PHONE
+
+Because nothing syncs, you move the vault yourself with an encrypted export file,
+protected by a passphrase you choose. It uses PBKDF2-HMAC-SHA256 at 600,000
+iterations, the figure OWASP recommends. Importing merges rather than replaces, so
+nothing already saved is overwritten.
+
+Keep that file safe. If you lose its passphrase, nobody can recover it — including
+the developer.
+
+
+WHAT IT DOES NOT DO
+
+Worth knowing before you install:
+
+• No autofill service yet — copy and paste for now
+• No sync between devices, by design
+• No web or desktop version
+• No password recovery. Forget your PIN with no fingerprint enrolled and the vault
+  cannot be opened. That is what makes it secure.
+
+
+No ads. No analytics. No trackers. No data collection of any kind.
+```
+
+---
+
+## Notes on the choices
+
+**The "what it does not do" section is deliberate.** The instinct is to cut it, and
+it is the section most likely to be cut by someone editing this later. Leave it in.
+The missing autofill service is the first thing a reviewer will notice, and a
+one-star review saying "no autofill" costs far more than the installs lost by saying
+so honestly up front. It also sets the expectation that no-sync is a design choice
+rather than an unfinished feature.
+
+**No superlatives.** No "most secure", no "military-grade", no "unbreakable". Play's
+metadata policy discourages unverifiable claims, and in this category they read as a
+warning sign to exactly the audience most likely to install. Specific numbers do the
+work instead.
+
+**Formatting is plain.** Bullets and blank lines only, no emoji or box-drawing
+characters. Play's policy discourages decorative characters in the title and short
+description in particular.
+
+## Other listing fields
+
+- **Category:** Tools. Not Finance — a password manager is not a financial product,
+  and Finance pulls in review scrutiny that gains nothing here.
+- **Tags:** password manager, security, privacy, offline
+- **Privacy policy URL:** https://vinay-shaw-007.github.io/vaultkeeper-privacy/
+- **Screenshots:** `playstore/screenshots/`, eight of them, already Play-compliant
+- **Feature graphic:** 1024×500 — **still needed**, no Gradle task produces it
+- **App icon:** `playstore/icon-512.png`
