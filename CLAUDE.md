@@ -138,6 +138,10 @@ Four things about it are deliberate and easy to undo by accident:
 
 Play Store assets are *not* generated from this. The console wants a 512×512 32-bit PNG, which no Gradle task produces; it is rendered separately from the same 108-unit geometry.
 
+**Listing screenshots live in `playstore/screenshots/`, and they are padded rather than raw captures.** Play requires the longer side to be at most twice the shorter one; this device captures at 1080×2340, which is 2.17× and would be **rejected**. So each is padded to 1320×2340 (1.77×) with black side bars, which is invisible against the app's own near-black ground — cropping instead would have to eat either the app bar or the FAB. They are also written as 24-bit PNGs with no alpha channel, because Play rejects transparency. `playstore/pad-screenshots.ps1` does both. Capture with SysUI demo mode on (`settings put global sysui_demo_allowed 1`, then the `com.android.systemui.demo` broadcasts) to clear notification icons — note One UI honours the notification and battery commands but ignores the clock one.
+
+**Recapture before adding `FLAG_SECURE`, never after.** Once it is set the device cannot screenshot the app at all, including for the listing.
+
 **Encryption.** `net.zetetic:sqlcipher-android` (4.18.0), *not* the end-of-life `net.zetetic:android-database-sqlcipher` (4.5.4, 2022). Consequences of that choice that will trip up anyone following older SQLCipher tutorials:
 
 - The factory class is **`net.zetetic.database.sqlcipher.SupportOpenHelperFactory(byte[])`**. `net.sqlcipher.database.SupportFactory` does not exist in this artifact.
