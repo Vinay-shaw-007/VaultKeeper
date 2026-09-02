@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-VaultKeeper is a password manager past the end of **Phase 4 (credential CRUD)** — the last planned phase — plus a hardening pass and five post-phase features: **encrypted export/import**, **credential grouping**, **duplicate detection**, a **first-run onboarding flow**, and an **autofill service** (fill only — saving is not built; see Autofill). The app is feature-complete end to end: a five-page intro on a fresh install, then unlock, then add / view / edit / delete credentials with live search, four sort orders, user-created groups managed on their own screen and shown as filter chips and sectioned headers, a duplicate check on save, secure clipboard handling, and an encrypted backup the user can carry to a new device. Once enabled in Android settings, it also fills logins in other apps, behind the same lock.
+VaultKeeper is a password manager past the end of **Phase 4 (credential CRUD)** — the last planned phase — plus a hardening pass and five post-phase features: **encrypted export/import**, **credential grouping**, **duplicate detection**, a **first-run onboarding flow**, and an **autofill service** (fill path verified end to end on hardware; saving is not built — see Autofill). The app is feature-complete end to end: a five-page intro on a fresh install, then unlock, then add / view / edit / delete credentials with live search, four sort orders, user-created groups managed on their own screen and shown as filter chips and sectioned headers, a duplicate check on save, secure clipboard handling, and an encrypted backup the user can carry to a new device. Once enabled in Android settings, it also fills logins in other apps, behind the same lock.
 
 What is real: the package layout and Hilt graph; the Room entity/DAO/database opened through SQLCipher with a Keystore-wrapped passphrase; AES-256-GCM per-field password encryption on top of that; root detection gating `MainActivity`; the app lock (PBKDF2 PIN, `BIOMETRIC_STRONG` prompt, persisted five-strike lockout); and the full credential UI backed by a reactive `combine()` pipeline.
 
@@ -459,11 +459,23 @@ and shows "Autofill is on" once chosen. There is deliberately **no way for the a
 itself**; Android requires the user to pick the service, and `AutofillSetup.enableIntent` only asks.
 The menu entry is hidden entirely where the platform reports no autofill support.
 
-**Verified on hardware, partially** (SM-S928B, 2026-09-02, signed release build). The system parses
-the service (`dumpsys autofill` shows label "VaultKeeper", `BIND_AUTOFILL_SERVICE`, the settings
-activity), it can be set as the provider, and the overflow entry reads "Autofill is on" from live
-state. **An end-to-end fill is not verified**, and two dead ends are worth recording so nobody
-repeats them:
+**Verified end to end on hardware** (SM-S928B, 2026-09-02, signed release build), against the
+throwaway app in `tools/autofill-harness/` — which exists because there was no other way to do it.
+An autofill service only runs inside *other* apps, and this one refuses its own package, so the
+fill path cannot be exercised from within VaultKeeper. Both branches were driven:
+
+- **Vault locked** — focusing the harness's Username field produced one row reading "Unlock
+  VaultKeeper"; tapping it opened `AutofillUnlockActivity` with the real lock screen; a six-digit
+  PIN turned it into `GitHub — alice@example.com`; tapping that filled both boxes, the password
+  arriving as eleven bullets in a field the tree reports as `password="true"`.
+- **Vault already unlocked** — the credential row appears directly, with no challenge.
+
+In both cases **only the matching credential was offered**: the harness is
+`com.github.testharness`, which reverses to `github.com` and matches the credential saved with that
+URL, while the Gmail entry saved for `mail.google.com` was correctly absent. That makes the
+filtering observable rather than merely asserted in a unit test.
+
+Two dead ends are recorded so nobody repeats them:
 
 - **Chrome does not use third-party autofill for web page forms.** `dumpsys autofill` reported
   `No sessions` with `github.com/login` focused. Chrome uses Google Password Manager internally.
@@ -472,8 +484,7 @@ repeats them:
 - **The Settings Wi-Fi password field is marked not-autofillable** by the platform, so it raises no
   request either.
 
-A native app login form is what is needed. Note also that this device has a second user (150,
-Samsung Pass) that `adb` cannot write settings for — `settings put secure autofill_service` only
+Note also that this device has a second user (150, Samsung Pass) that `adb` cannot write settings for — `settings put secure autofill_service` only
 takes effect for the user `am get-current-user` reports.
 
 **Saving is deliberately absent.** The response carries no `SaveInfo`, so the framework never

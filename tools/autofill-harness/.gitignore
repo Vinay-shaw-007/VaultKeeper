@@ -1,0 +1,8 @@
+# The harness borrows the root project's wrapper and SDK path rather than carrying its own.
+/gradle/
+/gradlew
+/gradlew.bat
+/local.properties
+/build/
+/app/build/
+/.gradle/
