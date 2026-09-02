@@ -16,8 +16,15 @@
 #   adb shell am broadcast -a com.android.systemui.demo -e command enter
 #   adb shell am broadcast -a com.android.systemui.demo -e command notifications -e visible false
 #   adb shell am broadcast -a com.android.systemui.demo -e command battery -e level 100 -e plugged false
+#   adb shell am broadcast -a com.android.systemui.demo -e command status \
+#     -e volume hide -e bluetooth hide -e location hide -e alarm hide -e sync hide -e tty hide
 #   ... and `-e command exit` afterwards.
 # One UI honours the notification and battery commands but ignores the clock one.
+#
+# The `status ... hide` line is not optional on this device and was learned the hard way while
+# retaking 06-app-lock: One UI leaves a persistent OEM glyph in the status bar that
+# `notifications visible false` does not clear, because it occupies a status slot rather than a
+# notification one. Without that line the retaken frame carries an icon the other seven do not.
 
 param(
     [Parameter(Mandatory = $true)][string]$RawDir,
