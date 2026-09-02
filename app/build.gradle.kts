@@ -8,13 +8,29 @@ plugins {
 }
 
 android {
+    // LEARN: namespace and applicationId are deliberately different, and must stay that way.
+    //
+    // namespace is the compile-time identity -- the Kotlin package every source file declares and
+    // the package the generated R class lands in. applicationId is the install-time identity: the
+    // string Google Play binds the listing to and the value Context.getPackageName() returns.
+    //
+    // They started identical. com.vaultkeeper.app turned out to be taken on Play by someone else,
+    // discovered when the app entry was created and before anything had been uploaded. Changing
+    // only applicationId moved the install identity without touching a single source file, because
+    // nothing in this app hardcodes its own package: the autofill code all reads
+    // context.packageName, and autofill_service.xml's settingsActivity names a class under
+    // namespace rather than an installed package.
+    //
+    // Do not "tidy" these into agreement. Renaming the namespace to match would rewrite every
+    // package declaration and import for no behavioural gain, and applicationId can never change
+    // again now that it is the published identity -- Play never lets a package name be reused.
     namespace = "com.vaultkeeper.app"
     compileSdk {
         version = release(37)
     }
 
     defaultConfig {
-        applicationId = "com.vaultkeeper.app"
+        applicationId = "com.vaidvana.vaultkeeper"
         minSdk = 29
         targetSdk = 37
         versionCode = 1

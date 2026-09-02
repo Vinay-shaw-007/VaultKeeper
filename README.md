@@ -13,7 +13,7 @@ of which come from `androidx.biometric` and one from AndroidX's own plumbing:
 ```
 android.permission.USE_BIOMETRIC
 android.permission.USE_FINGERPRINT
-com.vaultkeeper.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+com.vaidvana.vaultkeeper.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
 ```
 
 There is nothing there that can reach a network.
@@ -123,6 +123,15 @@ them the build still succeeds and simply produces an unsigned APK.
 Single Gradle module, MVVM over three layers, with the dependency arrow pointing
 inward — presentation depends on domain, data depends on domain, domain depends on
 neither.
+
+The Kotlin namespace is `com.vaultkeeper.app` and the applicationId is
+`com.vaidvana.vaultkeeper`. They differ deliberately: the first is the compile-time
+package every source file declares, the second is the install identity Google Play
+binds to, and only the second had to move when the original name turned out to be
+taken. Nothing in the app hardcodes its own package — the autofill code reads
+`context.packageName` — so the change touched one line of build configuration and
+no source at all. That is also why the third permission above is prefixed
+`com.vaidvana.vaultkeeper` while every class is still `com.vaultkeeper.app`.
 
 ```
 domain/        models, repository interfaces, use-cases, export and autofill contracts
