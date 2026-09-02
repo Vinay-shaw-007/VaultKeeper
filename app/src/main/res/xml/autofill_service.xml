@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Configuration the system reads when the user picks VaultKeeper in
+    Settings › Passwords, passkeys and accounts.
+
+    settingsActivity is what puts a gear icon next to the entry there. It points at MainActivity
+    because this app has no separate settings screen and does not need one: the thing a user would
+    want to change from that gear is which credentials exist, which is the app itself.
+-->
+<autofill-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="com.vaultkeeper.app.MainActivity" />

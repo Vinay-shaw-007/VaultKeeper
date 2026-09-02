@@ -54,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -65,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vaultkeeper.app.R
+import com.vaultkeeper.app.autofill.AutofillSetup
 import com.vaultkeeper.app.domain.model.Credential
 import com.vaultkeeper.app.domain.model.CredentialGroup
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
@@ -94,6 +96,7 @@ fun CredentialListScreen(
     val options by viewModel.options.collectAsStateWithLifecycle()
     val pendingDeletion by viewModel.pendingDeletion.collectAsStateWithLifecycle()
 
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     var searching by remember { mutableStateOf(false) }
     var sortMenuOpen by remember { mutableStateOf(false) }
@@ -247,6 +250,32 @@ fun CredentialListScreen(
                                     )
                                 },
                             )
+                            // Hidden outright where the platform has no autofill rather than
+                            // shown disabled: an entry that can never do anything reads as a bug
+                            // in this app rather than as a fact about the device.
+                            if (AutofillSetup.isSupported(context)) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (AutofillSetup.isEnabled(context)) {
+                                                "Autofill is on"
+                                            } else {
+                                                "Set up autofill"
+                                            },
+                                        )
+                                    },
+                                    onClick = {
+                                        overflowOpen = false
+                                        context.startActivity(AutofillSetup.enableIntent(context))
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_autofill),
+                                            contentDescription = null,
+                                        )
+                                    },
+                                )
+                            }
                         }
                     }
                 },

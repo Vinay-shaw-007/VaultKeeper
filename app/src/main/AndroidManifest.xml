@@ -40,6 +40,50 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!--
+            The autofill entry point.
+
+            BIND_AUTOFILL_SERVICE is required by the system and is the whole security model of the
+            declaration: only the OS holds that permission, so only the OS can bind this service.
+            No other app can reach it, with or without knowing it is here.
+
+            exported="true" is not a widening. A service the system binds must be reachable from
+            outside this app, and the permission above is what makes "outside" mean the OS alone.
+
+            The user has to choose VaultKeeper in Settings before any of this runs. Declaring the
+            service does not enable it, and there is no way for the app to enable itself.
+        -->
+        <service
+            android:name=".autofill.VaultAutofillService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_AUTOFILL_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.autofill.AutofillService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.autofill"
+                android:resource="@xml/autofill_service" />
+        </service>
+
+        <!--
+            The unlock screen autofill shows over another app.
+
+            exported="false" because it is only ever started through a PendingIntent this app
+            created and handed to the system; nothing else may launch it.
+
+            excludeFromRecents and noHistory keep it out of the task history: it is a modal step in
+            someone else's login flow, not a place to come back to, and leaving it resumable would
+            mean a stale unlock screen for a form that is long gone.
+        -->
+        <activity
+            android:name=".autofill.AutofillUnlockActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@style/Theme.VaultKeeper"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 
 </manifest>

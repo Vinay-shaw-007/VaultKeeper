@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The row the system draws in its autofill dropdown.
+
+    A RemoteViews layout, so it is inflated in the *requesting* app's process rather than in this
+    one. That rules out anything clever: no Compose, no data binding, no custom views, and no theme
+    attributes, since the values would resolve against whichever app is asking. Everything here is
+    a literal, and the layout stays as plain as it can be.
+
+    One TextView carrying the icon as a compound drawable, rather than an ImageView beside it. Both
+    render the same thing; this version is one view instead of three, which matters more than usual
+    here because RemoteViews are parcelled across a process boundary on every keystroke that
+    reopens the dropdown.
+
+    tools:ignore is for UseCompatTextViewDrawableXml, which asks for app:drawableStartCompat. That
+    is an AppCompat attribute, and AppCompat is deliberately absent from this app — MainActivity is
+    a FragmentActivity under a plain Material window theme. It could not work here in any case: a
+    RemoteViews is inflated by the *asking* app, which has no obligation to have AppCompat on its
+    classpath, so the platform attribute is the only one guaranteed to resolve.
+
+    Nothing in this row may show the password. It is drawn over another app's window, so the row
+    carries the site and the username only — the secret goes into the field, never onto the screen.
+-->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="UseCompatTextViewDrawableXml"
+    android:id="@+id/autofill_dataset_label"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:paddingStart="16dp"
+    android:paddingEnd="16dp"
+    android:paddingTop="12dp"
+    android:paddingBottom="12dp"
+    android:drawableStart="@mipmap/ic_launcher"
+    android:drawablePadding="12dp"
+    android:textSize="16sp"
+    android:maxLines="1"
+    android:ellipsize="end" />
