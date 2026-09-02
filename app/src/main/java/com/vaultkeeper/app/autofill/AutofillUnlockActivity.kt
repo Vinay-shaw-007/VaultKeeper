@@ -17,6 +17,7 @@ import com.vaultkeeper.app.domain.autofill.AutofillTarget
 import com.vaultkeeper.app.domain.usecase.FindAutofillCredentialsUseCase
 import com.vaultkeeper.app.presentation.lock.LockScreen
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
+import dagger.Lazy
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -36,8 +37,11 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class AutofillUnlockActivity : FragmentActivity() {
 
+    // LEARN: Lazy for the same reason as in VaultAutofillService, and even more obviously so: this
+    // activity exists precisely to run while the vault is locked, so eagerly resolving something
+    // that needs the database guarantees a crash before LockScreen can draw a single key.
     @Inject
-    lateinit var findAutofillCredentials: FindAutofillCredentialsUseCase
+    lateinit var findAutofillCredentials: Lazy<FindAutofillCredentialsUseCase>
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -83,7 +87,7 @@ class AutofillUnlockActivity : FragmentActivity() {
      */
     private fun replyWithDatasets(form: ParsedForm) {
         lifecycleScope.launch {
-            val matches = runCatching { findAutofillCredentials(form.target) }
+            val matches = runCatching { findAutofillCredentials.get()(form.target) }
                 .getOrDefault(emptyList())
 
             val response = AutofillResponseBuilder.datasets(

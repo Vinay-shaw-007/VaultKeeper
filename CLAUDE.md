@@ -452,6 +452,8 @@ will, because an `AssistStructure` has no public constructor. `AutofillFieldClas
 the three platform hint strings domain has to hardcode against `android.view.View` — legal in a
 test because a `String` constant is inlined at compile time.
 
+**Both entry points inject `FindAutofillCredentialsUseCase` as `dagger.Lazy`, and that is load-bearing.** Resolving it pulls `CredentialRepository` → `VaultDatabase` → `DatabaseModule`'s `session.requirePassphrase()`, which throws when the vault is locked — the deliberate "no unlock means no database" guard. Hilt assigns every `@Inject` field the moment a component is created, so a plain field turned that guard into a **process-killing crash**: the system binds the service as soon as it is the selected provider, `onCreate` threw, the process died, and the app would not open from the launcher at all. It shipped that way for one commit and was caught on device. `Lazy` defers resolution to the first `get()`, which only runs after `isUnlocked`. **Never inject anything database-backed eagerly into a component that can exist while locked** — that is the service, `AutofillUnlockActivity`, and anything added beside them.
+
 **Enabling it is `Set up autofill` in the list screen's overflow**, which reads live system state
 and shows "Autofill is on" once chosen. There is deliberately **no way for the app to enable
 itself**; Android requires the user to pick the service, and `AutofillSetup.enableIntent` only asks.

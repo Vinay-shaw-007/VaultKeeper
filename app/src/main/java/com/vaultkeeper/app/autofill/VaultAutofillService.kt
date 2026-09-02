@@ -11,6 +11,7 @@ import android.service.autofill.SaveRequest
 import com.vaultkeeper.app.domain.usecase.FindAutofillCredentialsUseCase
 import com.vaultkeeper.app.security.PinManager
 import com.vaultkeeper.app.security.VaultSession
+import dagger.Lazy
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,8 +42,18 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class VaultAutofillService : AutofillService() {
 
+    // LEARN: Lazy, and this is load-bearing rather than an optimisation. Resolving this use-case
+    // pulls CredentialRepository, which pulls VaultDatabase, which DatabaseModule builds by calling
+    // session.requirePassphrase() -- and that throws when the vault is locked, on purpose, because
+    // "no unlock means no database" is enforced by construction here rather than by navigation.
+    //
+    // Hilt injects every field the moment this component is created, so a plain field turned that
+    // deliberate guard into a process-killing crash: the system binds this service as soon as it is
+    // the selected provider, onCreate threw IllegalStateException, and the whole app process died
+    // -- so the *launcher icon* stopped working while the vault was locked, which is every cold
+    // start. Lazy defers resolution to the first get(), which only happens after isUnlocked.
     @Inject
-    lateinit var findAutofillCredentials: FindAutofillCredentialsUseCase
+    lateinit var findAutofillCredentials: Lazy<FindAutofillCredentialsUseCase>
 
     @Inject
     lateinit var session: VaultSession
@@ -86,7 +97,7 @@ class VaultAutofillService : AutofillService() {
         }
 
         val job = scope.launch {
-            val matches = runCatching { findAutofillCredentials(form.target) }.getOrDefault(emptyList())
+            val matches = runCatching { findAutofillCredentials.get()(form.target) }.getOrDefault(emptyList())
             callback.onSuccess(AutofillResponseBuilder.datasets(this@VaultAutofillService, form, matches))
         }
         // The framework cancels when the user dismisses the form or types on. Without this the
