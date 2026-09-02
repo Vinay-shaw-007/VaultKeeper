@@ -423,10 +423,7 @@ private fun ReauthDialog(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                PinDots(
-                    enteredCount = pin.length,
-                    minLength = PinManager.MIN_UNLOCK_PIN_LENGTH,
-                )
+                PinDots(enteredCount = pin.length)
                 if (errorText != null) {
                     Text(
                         text = errorText,

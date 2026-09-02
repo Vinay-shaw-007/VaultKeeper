@@ -123,6 +123,11 @@ class PinManager(
          * So the unlock paths keep the original floor. It costs nothing: a wrong PIN of any length
          * fails GCM's authentication tag exactly as it always did and still burns a strike, so
          * this widens what may be *typed*, never what may be *accepted*.
+         *
+         * It governs the confirm button and nothing else. The dots on the lock screen show
+         * [MIN_PIN_LENGTH], because they are the only thing telling the user how long a PIN should
+         * be, and showing the floor there made a freshly created six-digit PIN look like the change
+         * had not taken.
          */
         const val MIN_UNLOCK_PIN_LENGTH: Int = 4
     }

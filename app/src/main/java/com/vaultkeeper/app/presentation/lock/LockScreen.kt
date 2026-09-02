@@ -128,9 +128,13 @@ private fun LockContent(
             modifier = Modifier.padding(top = 8.dp),
         )
 
+        // Deliberately the creation policy rather than MIN_UNLOCK_PIN_LENGTH, even though the
+        // confirm gate below uses the floor. The dots are the only thing on this screen that says
+        // how long a PIN is meant to be, so showing four to someone who just created six reads as
+        // the app having forgotten. The gate stays lower so a vault created under an older, lower
+        // minimum can still be opened -- see PinManager for why those are different questions.
         PinDots(
             enteredCount = enteredCount,
-            minLength = PinManager.MIN_UNLOCK_PIN_LENGTH,
             modifier = Modifier.padding(vertical = 32.dp),
         )
 
