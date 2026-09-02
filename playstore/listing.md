@@ -32,16 +32,12 @@ This is the line that appears under the icon in search results and it is doing t
 heaviest lifting in the listing. It leads with the permission claim because that is
 the one thing here no cloud competitor can copy.
 
-## Full description — 3,300 characters
+## Full description — 3,292 characters
 
 ```
 VaultKeeper keeps your passwords on your phone and nowhere else.
 
-Most password managers ask you to trust a company with every credential you own.
-VaultKeeper asks you to trust very little, because it cannot send your data
-anywhere: the app does not request Android's INTERNET permission. You can check
-that yourself before installing — the permission list is three entries long, and
-none of them can reach a network.
+Most password managers ask you to trust a company with every credential you own. VaultKeeper asks you to trust very little, because it cannot send your data anywhere: the app does not request Android's INTERNET permission. You can check that yourself before installing — the permission list is three entries long, and none of them can reach a network.
 
 No account. No sign-up. No sync server. No subscription.
 
@@ -49,15 +45,12 @@ No account. No sign-up. No sync server. No subscription.
 HOW YOUR VAULT IS PROTECTED
 
 • The database is encrypted on disk with SQLCipher (AES-256)
-• Every password is encrypted a second time with AES-256-GCM, so it stays sealed
-  even while the vault is open
+• Every password is encrypted a second time with AES-256-GCM, so it stays sealed even while the vault is open
 • The key lives in the Android Keystore and cannot be copied off your device
-• Unlocking is real decryption, not a screen that could be bypassed — a wrong PIN
-  produces nothing at all
+• Unlocking is real decryption, not a screen that could be bypassed — a wrong PIN produces nothing at all
 • Five wrong attempts start a lockout that survives force-quitting the app
 • Fingerprint unlock uses Class 3 biometrics only, the strongest tier Android offers
-• Screenshots and the recent-apps preview are blocked, so your vault never appears
-  in a thumbnail
+• Screenshots and the recent-apps preview are blocked, so your vault never appears in a thumbnail
 • Android's cloud backup is switched off, so your vault is never uploaded to Drive
 
 
@@ -76,26 +69,16 @@ WHAT YOU CAN DO
 
 ABOUT AUTOFILL
 
-Once you switch VaultKeeper on in Android's settings, tapping a login field in
-another app offers your matching entries. Nothing is ever filled without you tapping
-the entry you want, and your vault must be unlocked first — if it is locked, you get
-an unlock prompt rather than a list.
+Once you switch VaultKeeper on in Android's settings, tapping a login field in another app offers your matching entries. Nothing is ever filled without you tapping the entry you want, and your vault must be unlocked first — if it is locked, you get an unlock prompt rather than a list.
 
-Two honest limits. Chrome and most other browsers use Google's own password manager
-for web pages and do not call third-party services, so this works in apps rather
-than on websites. And autofill does not yet save new logins back to the vault — you
-add those in the app.
+Two honest limits. Chrome and most other browsers use Google's own password manager for web pages and do not call third-party services, so this works in apps rather than on websites. And autofill does not yet save new logins back to the vault — you add those in the app.
 
 
 MOVING TO A NEW PHONE
 
-Because nothing syncs, you move the vault yourself with an encrypted export file,
-protected by a passphrase you choose. It uses PBKDF2-HMAC-SHA256 at 600,000
-iterations, the figure OWASP recommends. Importing merges rather than replaces, so
-nothing already saved is overwritten.
+Because nothing syncs, you move the vault yourself with an encrypted export file, protected by a passphrase you choose. It uses PBKDF2-HMAC-SHA256 at 600,000 iterations, the figure OWASP recommends. Importing merges rather than replaces, so nothing already saved is overwritten.
 
-Keep that file safe. If you lose its passphrase, nobody can recover it — including
-the developer.
+Keep that file safe. If you lose its passphrase, nobody can recover it — including the developer.
 
 
 WHAT IT DOES NOT DO
@@ -106,8 +89,7 @@ Worth knowing before you install:
 • Autofill works in apps, not on web pages in Chrome — see above
 • No sync between devices, by design
 • No web or desktop version
-• No password recovery. Forget your PIN with no fingerprint enrolled and the vault
-  cannot be opened. That is what makes it secure.
+• No password recovery. Forget your PIN with no fingerprint enrolled and the vault cannot be opened. That is what makes it secure.
 
 
 No ads. No analytics. No trackers. No data collection of any kind.
@@ -126,6 +108,17 @@ will conclude the app is broken, when it is Chrome declining to call any third-p
 service. Saying so in the listing costs a few installs and prevents the one-star
 review that says "autofill doesn't work". It also sets the expectation that no-sync
 is a design choice rather than an unfinished feature.
+
+**The long lines in the full description are deliberate — do not re-wrap them.** Play
+preserves newlines in the description exactly as entered and reflows nothing, so every
+line break in that block becomes a line break on the store page. Hard-wrapping the
+prose at 80 columns for editor comfort, which is how this file used to read, produced
+paragraphs that broke mid-sentence at whatever width the source happened to use rather
+than at the width of the reader's phone. Only the breaks that carry meaning are real
+newlines now: between paragraphs, around the section headings, and one per bullet. The
+prose paragraphs are single lines however long they look here, and your editor's soft
+wrap is what makes them readable, not the file. This was caught in the Console's own
+listing preview, which is worth looking at before saving for exactly this reason.
 
 **No superlatives.** No "most secure", no "military-grade", no "unbreakable". Play's
 metadata policy discourages unverifiable claims, and in this category they read as a
