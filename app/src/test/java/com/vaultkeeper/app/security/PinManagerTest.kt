@@ -62,11 +62,11 @@ class PinManagerTest {
 
     @Test
     fun `the correct PIN unlocks the vault and yields the passphrase`() = runTest {
-        pinManager.setPin("1234")
+        pinManager.setPin("142857")
         val created = session.requirePassphrase().copyOf()
         session.lock()
 
-        assertTrue(pinManager.verifyPin("1234"))
+        assertTrue(pinManager.verifyPin("142857"))
 
         // Not merely "the check passed" -- the same 32 bytes came back out of the wrapping.
         assertArrayEquals(created, session.requirePassphrase())
@@ -74,11 +74,11 @@ class PinManagerTest {
 
     @Test
     fun `a wrong PIN leaves the vault locked`() = runTest {
-        pinManager.setPin("1234")
+        pinManager.setPin("142857")
         session.lock()
 
-        assertFalse(pinManager.verifyPin("4321"))
-        assertFalse(pinManager.verifyPin("12345"))
+        assertFalse(pinManager.verifyPin("758241"))
+        assertFalse(pinManager.verifyPin("1428570"))
         assertFalse(pinManager.verifyPin(""))
 
         // The point of the redesign: a failed unlock produces no passphrase, so there is no
@@ -90,14 +90,14 @@ class PinManagerTest {
     fun `isPinSet reports whether a vault exists`() = runTest {
         assertFalse(pinManager.isPinSet())
 
-        pinManager.setPin("1234")
+        pinManager.setPin("142857")
 
         assertTrue(pinManager.isPinSet())
     }
 
     @Test
     fun `a PIN shorter than the minimum is refused and no vault is created`() = runTest {
-        assertFalse(pinManager.setPin("123"))
+        assertFalse(pinManager.setPin("12345"))
 
         assertNull(store.pinWrapped)
         assertFalse(pinManager.isPinSet())
@@ -106,7 +106,7 @@ class PinManagerTest {
 
     @Test
     fun `creating a vault erases any database the old passphrase had encrypted`() = runTest {
-        pinManager.setPin("1234")
+        pinManager.setPin("142857")
 
         // Otherwise SQLCipher would reject the leftover file on every launch.
         assertEquals(1, erasedDatabases)
@@ -114,10 +114,10 @@ class PinManagerTest {
 
     @Test
     fun `the stored record is neither the PIN nor the passphrase`() = runTest {
-        pinManager.setPin("1234")
+        pinManager.setPin("142857")
 
         val record = requireNotNull(store.pinWrapped)
-        assertFalse(record.contains("1234"))
+        assertFalse(record.contains("142857"))
         assertNotEquals(
             java.util.Base64.getEncoder().encodeToString(session.requirePassphrase()),
             record,
@@ -126,35 +126,58 @@ class PinManagerTest {
 
     @Test
     fun `the same PIN produces a different record every time a vault is created`() = runTest {
-        pinManager.setPin("1234")
+        pinManager.setPin("142857")
         val first = store.pinWrapped
 
-        pinManager.setPin("1234")
+        pinManager.setPin("142857")
         val second = store.pinWrapped
 
         // A fresh salt and fresh GCM IVs at both wrapping layers.
         assertNotEquals(first, second)
-        assertTrue(pinManager.verifyPin("1234"))
+        assertTrue(pinManager.verifyPin("142857"))
     }
 
     @Test
     fun `biometric unlock is simply unavailable when the hardware is not`() = runTest {
-        pinManager.setPin("1234")
+        pinManager.setPin("142857")
 
         // The JVM fake cannot produce an auth-bound key, and that must not break the PIN path.
         assertNull(store.biometricWrapped)
         assertNull(pinManager.biometricUnlockCipher())
-        assertTrue(pinManager.verifyPin("1234"))
+        assertTrue(pinManager.verifyPin("142857"))
     }
 
     @Test
     fun `failed attempts accumulate and a success clears them`() = runTest {
-        pinManager.setPin("1234")
+        pinManager.setPin("142857")
 
-        repeat(3) { pinManager.verifyPin("0000") }
+        repeat(3) { pinManager.verifyPin("000000") }
         assertEquals(3, pinManager.failedAttempts)
 
-        pinManager.verifyPin("1234")
+        pinManager.verifyPin("142857")
         assertEquals(0, pinManager.failedAttempts)
+    }
+
+    @Test
+    fun `a vault created under an older, lower minimum still unlocks`() = runTest {
+        // createVault rather than setPin, because that is exactly what an older build's setPin
+        // did: the length check is policy applied on the way in, and the vault it produced stores
+        // no record of how long the PIN was -- only a blob that PIN unwraps.
+        passphraseProvider.createVault(FOUR_DIGIT_PIN)
+        session.lock()
+
+        // So raising MIN_PIN_LENGTH must not be able to strand this vault. If the unlock floor
+        // ever tracks the creation policy, the owner is locked out of their own data with no
+        // error that explains why and no recovery short of wiping it.
+        assertTrue(FOUR_DIGIT_PIN.length >= PinManager.MIN_UNLOCK_PIN_LENGTH)
+        assertTrue(pinManager.verifyPin(FOUR_DIGIT_PIN))
+
+        // And the policy really is the stricter of the two, or this test proves nothing.
+        assertTrue(PinManager.MIN_UNLOCK_PIN_LENGTH < PinManager.MIN_PIN_LENGTH)
+        assertFalse(pinManager.setPin(FOUR_DIGIT_PIN))
+    }
+
+    private companion object {
+        const val FOUR_DIGIT_PIN = "1234"
     }
 }

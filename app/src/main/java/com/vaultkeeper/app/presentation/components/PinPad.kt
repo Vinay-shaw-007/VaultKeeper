@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.vaultkeeper.app.security.PinManager
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 
 // LEARN: A hand-built keypad rather than a TextField with keyboardType = NumberPassword, because a
@@ -42,7 +43,7 @@ import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 fun PinDots(
     enteredCount: Int,
     modifier: Modifier = Modifier,
-    minLength: Int = 4,
+    minLength: Int = PinManager.MIN_PIN_LENGTH,
 ) {
     val total = maxOf(minLength, enteredCount)
     Row(

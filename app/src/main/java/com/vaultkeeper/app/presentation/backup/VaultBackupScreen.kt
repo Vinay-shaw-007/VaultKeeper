@@ -423,7 +423,10 @@ private fun ReauthDialog(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                PinDots(enteredCount = pin.length)
+                PinDots(
+                    enteredCount = pin.length,
+                    minLength = PinManager.MIN_UNLOCK_PIN_LENGTH,
+                )
                 if (errorText != null) {
                     Text(
                         text = errorText,
@@ -438,7 +441,7 @@ private fun ReauthDialog(
                         onSubmitPin(pin)
                         pin = ""
                     },
-                    confirmEnabled = pin.length >= PinManager.MIN_PIN_LENGTH,
+                    confirmEnabled = pin.length >= PinManager.MIN_UNLOCK_PIN_LENGTH,
                 )
                 if (biometricReady) {
                     HorizontalDivider()

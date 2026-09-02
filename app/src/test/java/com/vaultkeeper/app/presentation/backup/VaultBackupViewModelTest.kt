@@ -383,8 +383,8 @@ class VaultBackupViewModelTest {
     )
 
     private companion object {
-        const val PIN = "2468"
-        const val WRONG_PIN = "1357"
+        const val PIN = "246813"
+        const val WRONG_PIN = "135791"
         const val STRONG_PASSPHRASE = "a genuinely long export passphrase"
         const val URI = "content://test/export.vkx"
     }

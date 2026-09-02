@@ -78,7 +78,7 @@ fun LockScreen(
         enteredCount = pin.length,
         statusText = statusTextFor(authState, message),
         inputEnabled = lockedOut == null,
-        confirmEnabled = pin.length >= PinManager.MIN_PIN_LENGTH,
+        confirmEnabled = pin.length >= PinManager.MIN_UNLOCK_PIN_LENGTH,
         biometricReady = biometricReady,
         onDigit = { digit ->
             if (pin.length < MAX_PIN_LENGTH) {
@@ -130,6 +130,7 @@ private fun LockContent(
 
         PinDots(
             enteredCount = enteredCount,
+            minLength = PinManager.MIN_UNLOCK_PIN_LENGTH,
             modifier = Modifier.padding(vertical = 32.dp),
         )
 

@@ -145,7 +145,7 @@ class LockViewModelTest {
     }
 
     private companion object {
-        const val CORRECT_PIN = "1234"
-        const val WRONG_PIN = "0000"
+        const val CORRECT_PIN = "142857"
+        const val WRONG_PIN = "000000"
     }
 }

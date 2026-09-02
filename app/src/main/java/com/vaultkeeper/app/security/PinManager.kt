@@ -92,7 +92,38 @@ class PinManager(
     }
 
     companion object {
-        /** Four digits is the floor the UI enforces too; anything shorter is refused outright. */
-        const val MIN_PIN_LENGTH: Int = 4
+        /**
+         * The shortest PIN a *new* vault may be created with. [setPin] refuses anything shorter
+         * and the creation screen keeps its confirm button disabled until it is reached.
+         *
+         * Six rather than four because this is the one number in the app an attacker's cost scales
+         * directly off. The Keystore layer already makes an offline attack impossible, so guessing
+         * has to happen on the device against the persisted five-strike lockout -- and against
+         * that lockout a four-digit keyspace is exhaustible in roughly 17 hours, which is a long
+         * lunch rather than a real barrier. Six digits makes the same walk take about seven years.
+         * Nothing else had to change to buy that: the cost falls entirely on the attacker, since a
+         * user types two extra digits once per unlock and usually not even that, because the
+         * fingerprint path is the one they actually use.
+         */
+        const val MIN_PIN_LENGTH: Int = 6
+
+        /**
+         * The shortest PIN the *unlock* paths will submit, which is deliberately not the same
+         * number.
+         *
+         * A minimum is a policy about PINs being created, and the vault does not store the length
+         * of the PIN that already exists -- only a blob that a correct PIN unwraps. So raising
+         * [MIN_PIN_LENGTH] cannot re-key a vault created under an older, lower minimum; it can
+         * only refuse to submit the PIN that vault actually has. Gating the keypad on the new
+         * policy would therefore lock the owner out of their own data permanently, with no error
+         * that explains why and no recovery short of wiping the vault -- the precise failure this
+         * codebase refuses everywhere else (the undo window, import's merge, ON DELETE SET NULL,
+         * the absent fallbackToDestructiveMigration).
+         *
+         * So the unlock paths keep the original floor. It costs nothing: a wrong PIN of any length
+         * fails GCM's authentication tag exactly as it always did and still burns a strike, so
+         * this widens what may be *typed*, never what may be *accepted*.
+         */
+        const val MIN_UNLOCK_PIN_LENGTH: Int = 4
     }
 }

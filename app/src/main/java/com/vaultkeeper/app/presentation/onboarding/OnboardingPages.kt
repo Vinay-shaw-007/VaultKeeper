@@ -57,6 +57,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.vaultkeeper.app.R
 import com.vaultkeeper.app.presentation.components.PinDots
+import com.vaultkeeper.app.security.PinManager
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 import kotlinx.coroutines.delay
 
@@ -595,7 +596,7 @@ private fun Padlock(
 private val ILLUSTRATION_HEIGHT = 244.dp
 
 private const val SETTLE_PAUSE_MS = 280L
-private const val DEMO_PIN_LENGTH = 4
+private const val DEMO_PIN_LENGTH = PinManager.MIN_PIN_LENGTH
 
 private val SNAP_SPRING = spring<Float>(
     dampingRatio = Spring.DampingRatioMediumBouncy,
