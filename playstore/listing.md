@@ -32,7 +32,7 @@ This is the line that appears under the icon in search results and it is doing t
 heaviest lifting in the listing. It leads with the permission claim because that is
 the one thing here no cloud competitor can copy.
 
-## Full description — 2,534 characters
+## Full description — 3,300 characters
 
 ```
 VaultKeeper keeps your passwords on your phone and nowhere else.
@@ -71,6 +71,20 @@ WHAT YOU CAN DO
 • Get warned before saving a duplicate, with an explanation of why it matched
 • Copy a password to the clipboard — it clears itself after 30 seconds
 • Undo a deletion within four seconds
+• Fill logins in other apps with the built-in autofill service, behind the same lock
+
+
+ABOUT AUTOFILL
+
+Once you switch VaultKeeper on in Android's settings, tapping a login field in
+another app offers your matching entries. Nothing is ever filled without you tapping
+the entry you want, and your vault must be unlocked first — if it is locked, you get
+an unlock prompt rather than a list.
+
+Two honest limits. Chrome and most other browsers use Google's own password manager
+for web pages and do not call third-party services, so this works in apps rather
+than on websites. And autofill does not yet save new logins back to the vault — you
+add those in the app.
 
 
 MOVING TO A NEW PHONE
@@ -88,7 +102,8 @@ WHAT IT DOES NOT DO
 
 Worth knowing before you install:
 
-• No autofill service yet — copy and paste for now
+• Autofill fills logins but does not save them yet — add new entries in the app
+• Autofill works in apps, not on web pages in Chrome — see above
 • No sync between devices, by design
 • No web or desktop version
 • No password recovery. Forget your PIN with no fingerprint enrolled and the vault
@@ -104,10 +119,13 @@ No ads. No analytics. No trackers. No data collection of any kind.
 
 **The "what it does not do" section is deliberate.** The instinct is to cut it, and
 it is the section most likely to be cut by someone editing this later. Leave it in.
-The missing autofill service is the first thing a reviewer will notice, and a
-one-star review saying "no autofill" costs far more than the installs lost by saying
-so honestly up front. It also sets the expectation that no-sync is a design choice
-rather than an unfinished feature.
+Autofill now exists, so the line that used to say it did not has gone — but the two
+limits that replaced it matter more, not less. Someone who installs a password
+manager, enables autofill and then finds nothing appears on github.com in Chrome
+will conclude the app is broken, when it is Chrome declining to call any third-party
+service. Saying so in the listing costs a few installs and prevents the one-star
+review that says "autofill doesn't work". It also sets the expectation that no-sync
+is a design choice rather than an unfinished feature.
 
 **No superlatives.** No "most secure", no "military-grade", no "unbreakable". Play's
 metadata policy discourages unverifiable claims, and in this category they read as a

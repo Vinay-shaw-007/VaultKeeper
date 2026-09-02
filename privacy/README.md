@@ -47,6 +47,26 @@ the code. If any of these change, the policy has to change with them:
 | Export KDF is 600,000 iterations | `AesGcmVaultExportCodec` |
 | Clipboard cleared after ~30 seconds | `SecureClipboard` |
 | No third-party SDKs | `gradle/libs.versions.toml` |
+| Autofill reads only the form description, never stores it | `VaultAutofillService`, `AutofillStructureParser` |
+| Autofill fills only on an explicit tap | `AutofillResponseBuilder` |
+
+That last pair is here because it is exactly what went wrong once. The autofill
+service shipped while this page still described an app that had none, and the page
+is the document with legal weight — a privacy policy that omits the one feature
+reading data from *other* apps is the kind of gap a reviewer is entitled to treat as
+a misrepresentation. **A new feature that touches data outside this app is not
+finished until it appears here.**
+
+## Publishing an update
+
+Editing `index.html` in this repository changes nothing that anyone can see. The
+live page is served from the separate public repository described above, so a change
+here has to be copied there and pushed before Play or a user sees it. Check the
+published page, not the file, after any edit:
+
+```
+https://vinay-shaw-007.github.io/vaultkeeper-privacy/
+```
 
 Adding any analytics, crash reporting or network capability makes this policy false
 and also changes the Play Data safety answers.

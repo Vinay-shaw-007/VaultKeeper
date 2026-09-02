@@ -48,7 +48,7 @@
 <div class="wrap">
 
 <h1>Privacy Policy for VaultKeeper</h1>
-<p class="meta">Effective 1 September 2026 · Last updated 1 September 2026</p>
+<p class="meta">Effective 1 September 2026 · Last updated 2 September 2026</p>
 
 <div class="lede">
   <p><strong>VaultKeeper collects no data whatsoever.</strong> There is no account to create, no
@@ -97,6 +97,10 @@ your stored passwords cannot be read without one of them — by anyone, includin
 </ul>
 <p>Notably absent is <code>INTERNET</code>. Without it, Android will not allow the app to open a
 network connection at all.</p>
+<p>If you inspect the app's manifest you will also see <code>BIND_AUTOFILL_SERVICE</code>. That is
+not a permission the app holds; it is a permission the app <em>demands of anything trying to reach
+its autofill service</em>, and only the Android system itself holds it. It narrows what can talk to
+the app rather than widening what the app can reach.</p>
 
 <h2>Cloud backup is switched off</h2>
 <p>The app sets <code>allowBackup="false"</code>, which instructs Android not to copy its data to
@@ -117,6 +121,20 @@ clears it automatically about 30 seconds later. While an item is on the clipboar
 able to read it — that is how Android's clipboard works and is not specific to this app. On Android
 13 and later the app marks copied passwords as sensitive so they are hidden from the system's
 clipboard preview.</p>
+
+<h2>Autofill</h2>
+<p>VaultKeeper can optionally be set as your autofill service, in Android's own settings under
+Passwords, passkeys and accounts. It is switched off until you choose it there, and the app has no
+way to enable itself.</p>
+<p>While it is enabled, tapping a login field in another app causes Android to send VaultKeeper a
+description of that form: the other app's package name, the kinds of fields it contains, and the web
+address the app reports if it is a browser. VaultKeeper uses that description at that moment, in
+memory, for a single purpose — finding entries in your vault that match it. <strong>It is never
+stored, never written to a log and never transmitted</strong>; the app still holds no internet
+permission. Android does not hand the app what you have typed, the contents of the rest of the form,
+or anything else on your screen.</p>
+<p>Your vault must be unlocked before any entry can be offered, and <strong>nothing is ever filled
+without you tapping the entry you want</strong>. The app also refuses to fill its own screens.</p>
 
 <h2>Third-party services</h2>
 <p>None. VaultKeeper includes no analytics, advertising, attribution or crash-reporting service. The

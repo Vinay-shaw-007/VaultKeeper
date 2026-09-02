@@ -22,8 +22,9 @@ There is nothing there that can reach a network.
 
 Feature-complete and being prepared for a first Google Play release. Signed
 release builds, R8 enabled and verified end to end on hardware, listing assets
-generated. What remains is Play Console paperwork — privacy policy, Data safety,
-content rating — and the closed test.
+generated, [privacy policy published](https://vinay-shaw-007.github.io/vaultkeeper-privacy/).
+What remains is Play Console paperwork — Data safety, content rating, target
+audience — and the fourteen-day closed test.
 
 ## What it does
 
@@ -34,6 +35,15 @@ content rating — and the closed test.
 - Encrypted export and import, for moving a vault to a new phone
 - App lock: PIN or Class 3 fingerprint, with a persisted five-strike lockout
 - A five-page first-run introduction
+- An autofill service that fills logins in other apps, behind the same lock
+
+Two limits on the autofill worth stating plainly. **Chrome does not call
+third-party autofill services for web page forms** — it uses Google Password
+Manager internally — so VaultKeeper appears in apps rather than on websites, and
+that is Chrome's policy rather than a gap here. And the service **fills but does
+not save**: the response carries no `SaveInfo`, so Android never offers to store a
+new login, because doing it properly means moving a plaintext password through an
+`Intent` and that deserves its own design pass rather than a quiet shortcut.
 
 ## How it is protected
 
@@ -115,10 +125,11 @@ inward — presentation depends on domain, data depends on domain, domain depend
 neither.
 
 ```
-domain/        models, repository interfaces, use-cases, export contracts
+domain/        models, repository interfaces, use-cases, export and autofill contracts
 data/          Room entity, DAO, database, repository implementation
 presentation/  navigation, lock, credential list/form/detail, backup, groups, onboarding
 security/      Keystore, passphrase wrapping, PIN, biometrics, clipboard, export codec
+autofill/      the autofill service, its unlock activity, structure parsing and matching
 di/            Hilt modules
 ```
 
