@@ -4,11 +4,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-VaultKeeper is a password manager past the end of **Phase 4 (credential CRUD)** — the last planned phase — plus a hardening pass and four post-phase features: **encrypted export/import**, **credential grouping**, **duplicate detection**, and a **first-run onboarding flow**. The app is feature-complete end to end: a five-page intro on a fresh install, then unlock, then add / view / edit / delete credentials with live search, four sort orders, user-created groups managed on their own screen and shown as filter chips and sectioned headers, a duplicate check on save, secure clipboard handling, and an encrypted backup the user can carry to a new device.
+VaultKeeper is a password manager past the end of **Phase 4 (credential CRUD)** — the last planned phase — plus a hardening pass and five post-phase features: **encrypted export/import**, **credential grouping**, **duplicate detection**, a **first-run onboarding flow**, and an **autofill service** (fill only — saving is not built; see Autofill). The app is feature-complete end to end: a five-page intro on a fresh install, then unlock, then add / view / edit / delete credentials with live search, four sort orders, user-created groups managed on their own screen and shown as filter chips and sectioned headers, a duplicate check on save, secure clipboard handling, and an encrypted backup the user can carry to a new device. Once enabled in Android settings, it also fills logins in other apps, behind the same lock.
 
 What is real: the package layout and Hilt graph; the Room entity/DAO/database opened through SQLCipher with a Keystore-wrapped passphrase; AES-256-GCM per-field password encryption on top of that; root detection gating `MainActivity`; the app lock (PBKDF2 PIN, `BIOMETRIC_STRONG` prompt, persisted five-strike lockout); and the full credential UI backed by a reactive `combine()` pipeline.
 
 The unlock is cryptographic, not cosmetic: the SQLCipher passphrase exists only in memory and only after a PIN or a Class 3 fingerprint has unwrapped it. There are no `TODO(Phase …)` markers left in `app/src/main`.
+
+**Accessibility was passed over on 2026-09-02 and is in good shape.** Every icon button already carried a content description, state-aware where the state matters; what needed fixing was where meaning came from layout — the masked password announced as ten bullet characters, the group header announced its title twice with a bare number, and the detail screen's "-" placeholder said nothing. See the commit "Fix what a screen reader actually hears". Note `uiautomator dump` works under `FLAG_SECURE`, so the accessibility tree is checkable on device even though `screencap` returns black.
 
 **The project is now being prepared for a first Play Store release.** Two things done in that pass are load-bearing for anyone reading this later: the stock Android Studio launcher icon was replaced with a themed adaptive icon (see "The launcher icon" under Architecture), and the four development schema versions were collapsed into a single `version = 1` baseline (see the Room section under Credential UI). The second is a one-time move that is only legal before release — the note there explains exactly when it expires.
 
@@ -16,8 +18,8 @@ What is still open:
 
 - **The upload key exists and release builds are signed.** It lives at `C:/Users/abhis/keys/vaultkeeper-upload.jks` (alias `upload`, RSA 4096, valid to January 2054), and its four properties are in `~/.gradle/gradle.properties` — outside the repo, as the signing note under Build configuration explains. `assembleRelease` emits `app-release.apk` and `bundleRelease` a 9.0 MB `app-release.aab`; both verify (`apksigner verify`, `jarsigner -verify`). **Not yet enrolled in Play App Signing**, which is what makes a lost upload key a support ticket rather than the end of the app — do that on the first Console upload.
 - **R8 is on and verified end to end on hardware.** `optimization { enable = true }`; see the two R8 notes under Build configuration. Nothing here is outstanding.
-- **A 4-digit PIN is the weakest remaining link.** Device binding makes an offline attack impossible and the lockout caps on-device guessing at roughly 17 hours for the whole keyspace, but a 6-digit minimum or an escalating lockout would be the cheap next hardening.
-- **Three lint findings, none of them ours.** `AutoboxingStateCreation` at `CredentialListScreen.kt:98` (the `now` tick should be `mutableLongStateOf`) and `DataExtractionRules` on the manifest — the second is arguably a false positive, since the rules XMLs were deleted deliberately when backup was turned off, and wants a suppression rather than a file. `AndroidGradlePluginVersion` joined them on 2026-09-01 and is not a code finding at all: it reports that 9.4.0 exists and this project pins 9.3.2. It will reappear after every AGP release, so treat the count as three, not two.
+- **A 6-digit PIN is now the minimum, and raising it needed two constants rather than one.** `MIN_PIN_LENGTH` is 6 and governs creation; `MIN_UNLOCK_PIN_LENGTH` stays 4 and governs what the unlock keypad will submit. The vault stores no record of how long the existing PIN is, only a blob it unwraps, so gating the unlock path on the new policy would permanently lock out a vault created under the old one. The dots follow the *policy* (six placeholders), the confirm button follows the *floor* — that split was got wrong once and reported from the device, so do not "simplify" the two constants into one. What is still open here is an escalating lockout; the flat five-strike one is unchanged.
+- **Lint is at zero.** `AutoboxingStateCreation` was fixed with `mutableLongStateOf`, `DataExtractionRules` is suppressed on the manifest `<application>` with the reasoning inline, and `AndroidGradlePluginVersion` went away with the AGP 9.4.0 bump — it will return after the next AGP release, and is not a code finding.
 - **Nothing outstanding in the group feature.** The two behaviours that had never been driven on a device — duplicate-name rejection on create and rename, and delete-keeps-credentials seen on screen rather than only in the migration test — were confirmed on hardware on 2026-09-01; see "Verified on hardware" under Credential UI.
 - **Nothing outstanding in the export feature itself.** Both directions are verified on hardware; see "Encrypted export" below.
 - **Nothing outstanding in onboarding.** The pager, the five animations and the hand-off into PIN setup ran on hardware on 2026-09-01; see "Onboarding" below.
@@ -58,19 +60,19 @@ The SDK location comes from the untracked `local.properties`; a fresh clone need
 
 `clean build` is warning-free: zero Gradle warnings and zero Kotlin compiler warnings. Treat a new warning as a regression to fix, not as noise to document.
 
-Lint is **not** at zero — it reports the three findings listed under "What is still open" above, none of which come from this project's own code. Check the set rather than assuming a number: `grep -o '"id" *: *"[A-Za-z]*"' app/build/reports/lint-results-debug.sarif | sort -u`. Anything beyond those three is new and belongs to whatever was just changed.
+Lint **is** at zero: the report reads "No errors or warnings". Check the set rather than a number: `grep -o '"id" *: *"[A-Za-z]*"' app/build/reports/lint-results-debug.sarif | sort -u` should print nothing. Anything at all is new and belongs to whatever was just changed. Expect `AndroidGradlePluginVersion` to reappear on its own after each AGP release.
 
 One informational line is normal and is not a warning: `Unable to strip ... libsqlcipher.so`. SQLCipher ships its native library with symbols and AGP reports that it packaged it unstripped.
 
 ## Build configuration (AGP 9 / Gradle 9 — differs from older Android projects)
 
-Toolchain: Gradle 9.5 wrapper, AGP 9.3.2, Kotlin 2.4.10, KSP 2.3.11, Compose BOM 2026.08.00 (Compose UI 1.12.0 / Material3 1.4.0), Hilt 2.60.1, Room 2.8.4, Java 17 via toolchain, `minSdk 29` / `targetSdk 37`.
+Toolchain: Gradle 9.6 wrapper, AGP 9.4.0, Kotlin 2.4.10, KSP 2.3.11, Compose BOM 2026.08.00 (Compose UI 1.12.0 / Material3 1.4.0), Hilt 2.60.1, Room 2.8.4, Java 17 via toolchain, `minSdk 29` / `targetSdk 37`.
 
 Several conventions here are the new-style DSL and will look wrong if you pattern-match older Android code:
 
 - **No `kotlin-android` plugin.** AGP 9's built-in Kotlin compiles this module, so applying `org.jetbrains.kotlin.android` is unnecessary. It was tried and failed outright at the KGP version AGP bundles (`ApplicationExtensionImpl cannot be cast to BaseExtension`, KGP 2.2.10 predating the AGP 9 DSL).
 - **KSP 2.3.x is what makes built-in Kotlin work.** KSP 2.2.x registered its generated source directories through the `kotlin.sourceSets` DSL, which built-in Kotlin rejects; the only ways through were `android.disallowKotlinSourceSets=false` (experimental) or `android.builtInKotlin=false` (deprecated, and removed in AGP 10). KSP 2.3.6+ registers them through AGP's own API, so **neither flag exists in `gradle.properties` and neither should be re-added**. If a KSP downgrade ever makes one necessary again, fix the KSP version instead. Background: google/ksp#2729, #2615.
-- **Kotlin is 2.4.10 even though AGP 9.3.2 bundles KGP 2.2.10.** Nothing overrides it by hand: the compose compiler plugin (versioned off `kotlin` in the catalog) depends on KGP 2.4.10, and Gradle's conflict resolution upgrades AGP's copy to match. Confirm with `.\gradlew.bat buildEnvironment`, which prints `kotlin-gradle-plugin:2.2.10 -> 2.4.10`. Since KSP 2.3.0 dropped KSP1, KSP no longer tracks the Kotlin version, so `kotlin` and `ksp` in the catalog are now bumped independently — after either bump, re-run `buildEnvironment` to check the upgrade actually resolved rather than silently staying at AGP's floor.
+- **Kotlin is 2.4.10 even though AGP 9.4.0 bundles KGP 2.2.10.** Nothing overrides it by hand: the compose compiler plugin (versioned off `kotlin` in the catalog) depends on KGP 2.4.10, and Gradle's conflict resolution upgrades AGP's copy to match. Confirm with `.\gradlew.bat buildEnvironment`, which prints `kotlin-gradle-plugin:2.2.10 -> 2.4.10`. Since KSP 2.3.0 dropped KSP1, KSP no longer tracks the Kotlin version, so `kotlin` and `ksp` in the catalog are now bumped independently — after either bump, re-run `buildEnvironment` to check the upgrade actually resolved rather than silently staying at AGP's floor.
 - **`compileSdk` is a block**, not a scalar: `compileSdk { version = release(37) }`.
 - **Java 17 comes from a toolchain, not from the daemon JDK.** `kotlin { jvmToolchain(17) }` pins the JDK that *compiles* the module, and the foojay resolver in `settings.gradle.kts` auto-provisions Temurin 17 into `~/.gradle/jdks`. The daemon itself still runs JDK 25 (`gradle/gradle-daemon-jvm.properties`), and that decoupling is the point — it is what makes the build emit identical bytecode on a machine with a different JDK installed. Without the toolchain the Kotlin compiler infers its target from the daemon JDK and warns that it is falling back to JVM_24. Verify output with `od -An -tu1 -j6 -N2 <file>.class`; major version 61 is Java 17. `android.kotlinOptions` no longer exists.
 - **Room schemas come from Room's own Gradle plugin** (`androidx.room`, `room { schemaDirectory(...) }`), not from a `ksp` argument. With a single shared directory the debug and release KSP tasks run concurrently and one reads the schema JSON mid-write, failing the build non-deterministically with a `JsonDecodingException` about an unexpected end of input. Schemas land in `app/schemas/`.
@@ -89,7 +91,8 @@ Single Gradle module `:app`, namespace and applicationId both `com.vaultkeeper.a
 
 ```
 domain/       model, repository interfaces, use-cases, export/ (VaultExportCodec, DocumentStore
-              — contracts implemented in security/)   (zero Android imports — plain JVM testable)
+              — contracts implemented in security/), autofill/ (AutofillTarget,
+              AutofillMatching, AutofillFieldClassifier)  (zero Android imports — JVM testable)
 data/         local/ (Room entity, DAO, VaultDatabase), repository/ (implements the domain interface)
 presentation/ navigation/, lock/ (LockScreen + LockViewModel, SetPinScreen + SetPinViewModel),
               credential/list/, credential/form/, credential/detail/ (screen + ViewModel each),
@@ -100,6 +103,9 @@ security/     KeyProvider, KeystoreManager, EncryptedPayload, VaultPassphrasePro
               RootDetectionManager, PinManager, VaultKeyStore, VaultSession, BiometricHelper,
               PasswordGenerator, SecureClipboard,
               export/ (AesGcmVaultExportCodec, ExportDocument, ContentResolverDocumentStore)
+autofill/     VaultAutofillService, AutofillUnlockActivity, AutofillStructureParser,
+              AutofillResponseBuilder, AutofillPresentations, AutofillSetup
+              (the third entry point, alongside MainActivity and the Application)
 di/           SecurityModule, DatabaseModule, DataModule, DomainModule (Hilt, SingletonComponent)
 ```
 
@@ -138,7 +144,9 @@ Four things about it are deliberate and easy to undo by accident:
 
 Play Store assets are *not* generated from this. The console wants a 512×512 32-bit PNG, which no Gradle task produces; it is rendered separately from the same 108-unit geometry.
 
-**Listing screenshots live in `playstore/screenshots/`, and they are padded rather than raw captures.** Play requires the longer side to be at most twice the shorter one; this device captures at 1080×2340, which is 2.17× and would be **rejected**. So each is padded to 1320×2340 (1.77×) with black side bars, which is invisible against the app's own near-black ground — cropping instead would have to eat either the app bar or the FAB. They are also written as 24-bit PNGs with no alpha channel, because Play rejects transparency. `playstore/pad-screenshots.ps1` does both. Capture with SysUI demo mode on (`settings put global sysui_demo_allowed 1`, then the `com.android.systemui.demo` broadcasts) to clear notification icons — note One UI honours the notification and battery commands but ignores the clock one.
+**Listing screenshots live in `playstore/screenshots/`, and they are padded rather than raw captures.** Play requires the longer side to be at most twice the shorter one; this device captures at 1080×2340, which is 2.17× and would be **rejected**. So each is padded to 1320×2340 (1.77×) with black side bars, which is invisible against the app's own near-black ground — cropping instead would have to eat either the app bar or the FAB. They are also written as 24-bit PNGs with no alpha channel, because Play rejects transparency. `playstore/pad-screenshots.ps1` does both, and its header carries the exact capture recipe. Capture with SysUI demo mode on (`settings put global sysui_demo_allowed 1`, then the `com.android.systemui.demo` broadcasts) — note One UI honours the notification and battery commands but ignores the clock one, and that `notifications visible false` is **not enough on its own**: One UI leaves a persistent OEM glyph in a *status* slot, so `-e command status -e volume hide -e bluetooth hide ...` is needed too or the frame carries an icon the others do not.
+
+**`06-app-lock.png` was retaken on 2026-09-02** for the six-digit PIN; the other seven are the originals. `07-onboarding.png` is page 1 of the intro, the padlock, and carries no PIN dots — the animated ones are on page 2, which is not in the set.
 
 **`FLAG_SECURE` is now set, so the device can no longer capture the app** — the screenshots in `playstore/screenshots/` were taken in the window before it landed. Retaking them means temporarily removing the `window.setFlags` call in `MainActivity.onCreate`; there is no build-variant escape hatch, deliberately (see the comment there).
 
@@ -387,6 +395,90 @@ The first screen a fresh install shows, and the only destination in the app that
 - Page 3 ran the real generator — a live 16-character sample above "103 bits of entropy", matching `SAMPLE_ENTROPY_BITS`.
 - The page-4 chips filter: tapping "Banking" left Chase and Amex and hid the other two.
 - The final CTA reads "Create your PIN" and lands on `set_pin`, and the chain `onboarding → set_pin → lock → list` completed to an unlocked, empty vault. `PinManager.isPinSet()` being the only record means a later launch went straight to the lock screen with no intro.
+
+## Autofill
+
+The feature that decides whether this is a project or a daily app, and the app's third entry
+point after `MainActivity` and `VaultKeeperApplication`. `domain/autofill/` holds the rules,
+`autofill/` the Android side. **The fill path is built; saving is not** — see the end of this
+section.
+
+**Everything here follows from one fact: this is the first code another app can cause to run.**
+
+- **A locked vault gets an authentication challenge, not silence.** Returning no datasets would
+  be easier and is wrong twice — it tells the user nothing is saved for a site that may have
+  plenty, and it makes the feature look broken exactly when it is working. So the response
+  carries an `IntentSender` and the system shows one "Unlock VaultKeeper" row. Nothing about the
+  vault is in that response; the datasets are built on the far side of `AutofillUnlockActivity`,
+  which reuses **`LockScreen` itself** — same keypad, same persisted five-strike lockout, same
+  Class 3 prompt. Autofill is not a second door into the vault, it is the same door.
+- **It refuses to fill VaultKeeper itself.** The credential form has a password box and the lock
+  screen has a keypad; there is no legitimate case, so own-package requests are declined first.
+- **No match means no datasets, never a fallback to the whole vault.** A service that offers
+  everything when it cannot identify the caller trains the user to hand any password to any app
+  that asks, which is the entire mechanism of a phishing app.
+
+**The limitation that cannot be engineered away.** Matching an *app* is a heuristic — reversing
+the first two labels of a package (`com.github.android` → `github.com`) plus a site-name match on
+the brand label. The real fix is Digital Asset Links, which needs a network fetch of
+`/.well-known/assetlinks.json`, and this app has **no INTERNET permission** — the single claim the
+whole product rests on. Verification is therefore unavailable by construction, not merely
+unimplemented. What stands in for it is that **nothing is ever filled without a tap**: a package
+named `com.github.evil` can get GitHub entries *offered*, never filled.
+
+**A reported web domain is used instead of the package, not alongside it**, and matched only on
+exact host equality through `CredentialMatching.host` — the same normaliser duplicate detection
+uses, so the two features cannot disagree about what "the same site" means, and `dev.example.com`
+stays distinct from `prod.example.com`. Two consequences worth knowing: a credential saved with
+**no URL will not match in a browser** (the brand-label fallback is package-only, deliberately,
+because a domain is a precise signal and a package name is not), and matching by brand label from
+a domain was rejected outright — `github.net` would otherwise be offered GitHub credentials.
+
+**The API 33 split is real and unavoidable.** Android 13 deprecated `Dataset.Builder.setValue` and
+`FillResponse.Builder.setAuthentication` in favour of a `Field`/`Presentations` pair that is itself
+API 33, against `minSdk 29`. Both spellings are needed; every branch lives in
+`AutofillPresentations` and the `@Suppress("DEPRECATION")` is scoped to the two legacy calls, so
+no other file in the package carries a version check.
+
+**The dataset row layout is a `RemoteViews`, inflated in the *asking* app's process.** That rules
+out Compose, data binding, custom views and theme attributes — everything in
+`res/layout/autofill_dataset.xml` is a literal. It carries `tools:ignore="UseCompatTextViewDrawableXml"`
+because lint asks for an AppCompat attribute this app deliberately does not have and which could
+not resolve in another process anyway. **The row never shows the password**, only site and username.
+
+**Testing splits where the framework does.** The matching rules and the field classifier are pure
+objects in `domain` with 25 JVM tests; `AutofillStructureParser`'s tree walk has none and never
+will, because an `AssistStructure` has no public constructor. `AutofillFieldClassifierTest` pins
+the three platform hint strings domain has to hardcode against `android.view.View` — legal in a
+test because a `String` constant is inlined at compile time.
+
+**Enabling it is `Set up autofill` in the list screen's overflow**, which reads live system state
+and shows "Autofill is on" once chosen. There is deliberately **no way for the app to enable
+itself**; Android requires the user to pick the service, and `AutofillSetup.enableIntent` only asks.
+The menu entry is hidden entirely where the platform reports no autofill support.
+
+**Verified on hardware, partially** (SM-S928B, 2026-09-02, signed release build). The system parses
+the service (`dumpsys autofill` shows label "VaultKeeper", `BIND_AUTOFILL_SERVICE`, the settings
+activity), it can be set as the provider, and the overflow entry reads "Autofill is on" from live
+state. **An end-to-end fill is not verified**, and two dead ends are worth recording so nobody
+repeats them:
+
+- **Chrome does not use third-party autofill for web page forms.** `dumpsys autofill` reported
+  `No sessions` with `github.com/login` focused. Chrome uses Google Password Manager internally.
+  This is a Chrome policy, not a fault here, and it means **github.com in Chrome will not show
+  VaultKeeper** — a real expectation to set in the README and listing.
+- **The Settings Wi-Fi password field is marked not-autofillable** by the platform, so it raises no
+  request either.
+
+A native app login form is what is needed. Note also that this device has a second user (150,
+Samsung Pass) that `adb` cannot write settings for — `settings put secure autofill_service` only
+takes effect for the user `am get-current-user` reports.
+
+**Saving is deliberately absent.** The response carries no `SaveInfo`, so the framework never
+offers it, and `onSaveRequest` fails loudly rather than pretending to succeed — a silent
+`onSuccess()` would tell the user a new password had been stored when nothing was written. Doing
+it properly means moving a plaintext password through an `Intent` so it can survive an unlock,
+which is somewhere this app puts nothing today. That deserves its own pass.
 
 ## Conventions
 
