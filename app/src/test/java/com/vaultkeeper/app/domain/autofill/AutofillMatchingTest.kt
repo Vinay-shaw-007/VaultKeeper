@@ -103,8 +103,9 @@ class AutofillMatchingTest {
 
     @Test
     fun `an unrecognised app is offered nothing at all`() {
-        // The security property: no fallback to "show everything" when the caller is unknown. A
-        // service that does that trains the user to hand any password to any app that asks.
+        // The matcher itself never softens: an unknown caller gets an empty list. The service
+        // layer turns that emptiness into a labelled "we do not recognise this app" list, which
+        // is a decision made where there is a header to warn on -- not here.
         val stranger = AutofillTarget("com.unknown.app", webDomain = null)
 
         assertFalse(AutofillMatching.matches(credential(), stranger))

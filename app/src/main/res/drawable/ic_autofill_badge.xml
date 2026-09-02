@@ -1,0 +1,33 @@
+<!--
+  LEARN: The icon for the autofill dropdown row, and the reason it is not @mipmap/ic_launcher.
+
+  ic_launcher is an *adaptive* icon: 108dp, with a full-bleed background layer that only looks
+  right once a launcher masks it to a circle or squircle. A RemoteViews masks nothing, so using it
+  as a compound drawable rendered the raw square at its full intrinsic size — an oversized indigo
+  block bleeding to the edges of the row, which is exactly how it looked on device.
+
+  So this is a self-contained badge instead: the same 108-unit geometry and the same indigo, but
+  with its own rounded corners baked in and declared at 24dp so it lands at icon size wherever it
+  is inflated. The shield reuses @string/ic_launcher_shield_path, so it cannot drift from the
+  launcher icon.
+
+  A coloured tile with a white shield rather than a flat monochrome glyph, because a RemoteViews
+  cannot resolve theme attributes — it is inflated in the asking app's process — so there is no way
+  to know whether the dropdown behind it is light or dark. A tile carries its own contrast and
+  reads correctly on both.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <path
+        android:fillColor="#FF3D2FD6"
+        android:pathData="M24,0 L84,0 A24,24 0 0 1 108,24 L108,84 A24,24 0 0 1 84,108 L24,108 A24,24 0 0 1 0,84 L0,24 A24,24 0 0 1 24,0 Z" />
+
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="@string/ic_launcher_shield_path" />
+</vector>

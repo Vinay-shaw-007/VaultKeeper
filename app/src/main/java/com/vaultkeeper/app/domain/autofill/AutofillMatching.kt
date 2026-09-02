@@ -16,10 +16,18 @@ import com.vaultkeeper.app.domain.model.CredentialMatching
 // whatever the user has saved under "Chrome" on every site they visit, so the domain is used
 // *instead of* the package rather than alongside it.
 //
-// **No match means no datasets, never a fallback to "show everything".** A service that offers the
-// whole vault whenever it cannot identify the caller trains the user to hand any password to any
-// app that asks, which is the entire mechanism of a phishing app. An empty response is the correct
-// answer to "I do not know who you are".
+// **This object never falls back.** An unrecognised caller gets an empty list here, and that is
+// the correct answer to "I do not know who you are" -- matching is a question with a yes or a no,
+// and softening it would leave nowhere to state the difference.
+//
+// The *service* does fall back, and deliberately: when this returns nothing it offers the whole
+// vault under a header saying the app was not matched. That is not this object quietly changing
+// its mind, it is a different decision made one layer up, where there is a screen to put the
+// warning on. It exists because the package heuristic below misses a predictable class of app --
+// ones whose brand is not their second package label, which includes most banking apps -- and a
+// password manager that cannot fill your bank is one people stop using. Presenting that list *as
+// if it had matched* would be the phishing-shaped mistake; presenting it as "we do not recognise
+// this app, choose for yourself" is an informed choice, and is what mainstream managers do.
 //
 // The honest limitation, stated because it cannot be engineered away here: matching an *app* is a
 // heuristic. The real fix is Digital Asset Links -- fetching /.well-known/assetlinks.json from the

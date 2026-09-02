@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">VaultKeeper</string>
+    <!-- Shown above the autofill dropdown when no saved login matched the asking app. -->
+    <string name="autofill_no_match">No saved login matches this app. Showing everything — pick the right one.</string>
 </resources>

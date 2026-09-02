@@ -87,14 +87,21 @@ class AutofillUnlockActivity : FragmentActivity() {
      */
     private fun replyWithDatasets(form: ParsedForm) {
         lifecycleScope.launch {
-            val matches = runCatching { findAutofillCredentials.get()(form.target) }
-                .getOrDefault(emptyList())
-
-            val response = AutofillResponseBuilder.datasets(
-                context = this@AutofillUnlockActivity,
-                form = form,
-                matches = matches,
-            )
+            val response = runCatching {
+                val matched = findAutofillCredentials.get()(form.target)
+                if (matched.isNotEmpty()) {
+                    AutofillResponseBuilder.datasets(this@AutofillUnlockActivity, form, matched)
+                } else {
+                    // Same fallback as the unlocked path in VaultAutofillService, so a user who
+                    // had to unlock sees exactly what a user with a warm app sees.
+                    AutofillResponseBuilder.datasets(
+                        this@AutofillUnlockActivity,
+                        form,
+                        findAutofillCredentials.get().all(),
+                        unmatched = true,
+                    )
+                }
+            }.getOrNull()
             setResult(
                 RESULT_OK,
                 Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, response),

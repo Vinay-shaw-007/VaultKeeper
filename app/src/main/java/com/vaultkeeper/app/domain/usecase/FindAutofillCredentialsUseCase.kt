@@ -36,5 +36,26 @@ class FindAutofillCredentialsUseCase(
      */
     suspend operator fun invoke(target: AutofillTarget): List<Credential> =
         AutofillMatching.filter(repository.getAll(), target)
-            .sortedByDescending { it.updatedAtEpochMillis }
+            .byMostRecentlyUsed()
+
+    /**
+     * Every credential, for the caller to offer when [invoke] matched nothing.
+     *
+     * This is the deliberate escape hatch from the matcher, and it is separated from [invoke]
+     * rather than folded into it so that "these matched" and "these are everything" can never be
+     * confused at the call site -- the caller has to ask for the second explicitly, and label the
+     * dropdown accordingly.
+     *
+     * It exists because the package heuristic misses a predictable and important class of app:
+     * ones whose brand is not their second package label. com.google.android.gm derives
+     * "google.com" and will not match an entry called Gmail; com.snapwork.hdfc derives
+     * "snapwork.com"; net.one97.paytm derives "one97.net". Banking apps are heavily represented
+     * there, which is exactly where autofill is worth most. Without a fallback those apps are
+     * simply unreachable, and a password manager that cannot fill your bank is one people stop
+     * using.
+     */
+    suspend fun all(): List<Credential> = repository.getAll().byMostRecentlyUsed()
+
+    private fun List<Credential>.byMostRecentlyUsed(): List<Credential> =
+        sortedByDescending { it.updatedAtEpochMillis }
 }

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The header above the dropdown, shown only when VaultKeeper did not recognise the app and is
+    listing everything instead. It exists so that "here is your whole vault" is never silent: the
+    user is told the app was not matched, which is the one piece of information that makes choosing
+    a row a decision rather than a reflex.
+
+    Same RemoteViews constraints as autofill_dataset.xml — literals only, no theme attributes.
+-->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:paddingStart="16dp"
+    android:paddingEnd="16dp"
+    android:paddingTop="12dp"
+    android:paddingBottom="8dp"
+    android:textSize="13sp"
+    android:textColor="#FF6F6C90"
+    android:maxLines="2"
+    android:text="@string/autofill_no_match" />

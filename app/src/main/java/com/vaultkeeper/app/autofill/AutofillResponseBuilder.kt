@@ -2,6 +2,8 @@ package com.vaultkeeper.app.autofill
 
 import android.content.Context
 import android.service.autofill.FillResponse
+import android.widget.RemoteViews
+import com.vaultkeeper.app.R
 import com.vaultkeeper.app.domain.model.Credential
 
 // LEARN: Turning matched credentials into a FillResponse, in one place because there are two
@@ -18,10 +20,23 @@ internal object AutofillResponseBuilder {
      * front of the user with nothing under it, while null tells the framework there is nothing
      * here and lets another service, or the keyboard's own suggestions, have the space.
      */
-    fun datasets(context: Context, form: ParsedForm, matches: List<Credential>): FillResponse? {
+    fun datasets(
+        context: Context,
+        form: ParsedForm,
+        matches: List<Credential>,
+        unmatched: Boolean = false,
+    ): FillResponse? {
         if (matches.isEmpty()) return null
 
         val builder = FillResponse.Builder()
+        // The header is the whole reason offering everything is acceptable rather than reckless.
+        // Matching an app is a heuristic that misses a predictable class of them, so a vault that
+        // refuses to show anything is useless for exactly the apps people most want filled -- but
+        // a list presented *as if it matched* would teach the user that VaultKeeper vouches for
+        // the app, which it cannot. Saying so turns the same list into an informed choice.
+        if (unmatched) {
+            builder.setHeader(RemoteViews(context.packageName, R.layout.autofill_header))
+        }
         matches.forEach { credential ->
             builder.addDataset(
                 AutofillPresentations.dataset(

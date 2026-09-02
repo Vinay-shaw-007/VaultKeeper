@@ -426,6 +426,8 @@ whole product rests on. Verification is therefore unavailable by construction, n
 unimplemented. What stands in for it is that **nothing is ever filled without a tap**: a package
 named `com.github.evil` can get GitHub entries *offered*, never filled.
 
+**When nothing matches, the whole vault is offered under a header saying so** — `FillResponse.setHeader`, reading "No saved login matches this app. Showing everything." That is a deliberate softening of "an unrecognised caller gets nothing", made one layer above `AutofillMatching`, which still returns an empty list. It exists because the package heuristic misses a predictable class of app: ones whose brand is not their second package label. Measured against the real matcher, `com.google.android.gm` derives `google.com` and misses an entry called Gmail; `com.twitter.android` derives `twitter.com` and misses one called X; `com.microsoft.office.outlook` derives `microsoft.com`; `com.snapwork.hdfc` derives `snapwork.com`; `net.one97.paytm` derives `one97.net`. Banking apps are heavily represented, which is where autofill is worth most, and without a fallback they are simply unreachable. Presenting that list *as if it had matched* would be the phishing-shaped mistake; saying "we do not recognise this app, choose for yourself" is an informed choice and is what mainstream managers do. **What is still missing is remembering the choice** — there is no per-credential package link, so a miss is a miss every time. That wants a nullable `package_name` column, matched exactly and ahead of the heuristic, and is the obvious next piece of work here.
+
 **A reported web domain is used instead of the package, not alongside it**, and matched only on
 exact host equality through `CredentialMatching.host` — the same normaliser duplicate detection
 uses, so the two features cannot disagree about what "the same site" means, and `dev.example.com`
@@ -442,7 +444,7 @@ no other file in the package carries a version check.
 
 **The dataset row layout is a `RemoteViews`, inflated in the *asking* app's process.** That rules
 out Compose, data binding, custom views and theme attributes — everything in
-`res/layout/autofill_dataset.xml` is a literal. It carries `tools:ignore="UseCompatTextViewDrawableXml"`
+`res/layout/autofill_dataset.xml` is a literal. Its icon is `ic_autofill_badge`, **not** `@mipmap/ic_launcher`: the launcher icon is a 108dp adaptive icon whose background layer is meant to be masked by a launcher, and a RemoteViews masks nothing, so it rendered as an oversized indigo block bleeding out of the row. The badge is a self-contained 24dp tile reusing the same shield path. Keep labels short too — the fill UI sizes to the anchored field and truncates around fourteen characters, which is why the unlock row reads "Unlock vault" rather than "Unlock VaultKeeper". It carries `tools:ignore="UseCompatTextViewDrawableXml"`
 because lint asks for an AppCompat attribute this app deliberately does not have and which could
 not resolve in another process anyway. **The row never shows the password**, only site and username.
 

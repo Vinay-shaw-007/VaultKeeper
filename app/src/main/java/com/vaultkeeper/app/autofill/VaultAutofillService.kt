@@ -97,13 +97,28 @@ class VaultAutofillService : AutofillService() {
         }
 
         val job = scope.launch {
-            val matches = runCatching { findAutofillCredentials.get()(form.target) }.getOrDefault(emptyList())
-            callback.onSuccess(AutofillResponseBuilder.datasets(this@VaultAutofillService, form, matches))
+            callback.onSuccess(respond(form))
         }
         // The framework cancels when the user dismisses the form or types on. Without this the
         // vault would keep being decrypted for a request whose answer nobody will read.
         cancellationSignal.setOnCancelListener { job.cancel() }
     }
+
+    /**
+     * Matched credentials, or the whole vault clearly labelled as unmatched.
+     *
+     * The fallback is the difference between autofill working everywhere and working only where a
+     * package name happens to reveal its brand. See FindAutofillCredentialsUseCase.all for the
+     * apps that miss; AutofillResponseBuilder attaches the header that keeps this honest.
+     */
+    private suspend fun respond(form: ParsedForm): FillResponse? = runCatching {
+        val matched = findAutofillCredentials.get()(form.target)
+        if (matched.isNotEmpty()) {
+            AutofillResponseBuilder.datasets(this, form, matched)
+        } else {
+            AutofillResponseBuilder.datasets(this, form, findAutofillCredentials.get().all(), unmatched = true)
+        }
+    }.getOrNull()
 
     /**
      * A response holding no vault data at all: one row that launches the unlock screen.
@@ -129,7 +144,7 @@ class VaultAutofillService : AutofillService() {
                     builder = it,
                     ids = form.autofillIds(),
                     sender = pending.intentSender,
-                    label = "Unlock VaultKeeper",
+                    label = "Unlock vault",
                 )
             }
             .build()

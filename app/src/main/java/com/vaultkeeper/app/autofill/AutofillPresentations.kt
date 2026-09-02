@@ -75,7 +75,9 @@ internal object AutofillPresentations {
     /**
      * Makes [builder] demand an unlock before any value is produced.
      *
-     * The framework shows [label] as a single row; tapping it launches [sender] and waits for that
+     * The framework shows [label] as a single row. Keep it short: the fill UI sizes itself to the
+     * anchored field and truncates, and roughly fourteen characters survive on a narrow one, so
+     * "Unlock VaultKeeper" arrived on device as "Unlock VaultKe...". The badge carries the brand; tapping it launches [sender] and waits for that
      * activity to hand back a response. Nothing about the vault crosses into this response, which
      * is the point -- see VaultAutofillService for why the locked case cannot simply be an empty
      * answer.
