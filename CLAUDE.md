@@ -14,6 +14,47 @@ The unlock is cryptographic, not cosmetic: the SQLCipher passphrase exists only 
 
 **The project is now being prepared for a first Play Store release.** Two things done in that pass are load-bearing for anyone reading this later: the stock Android Studio launcher icon was replaced with a themed adaptive icon (see "The launcher icon" under Architecture), and the four development schema versions were collapsed into a single `version = 1` baseline (see the Room section under Credential UI). The second is a one-time move that is only legal before release — the note there explains exactly when it expires.
 
+## Play Store launch — live status (as of 2026-09-03)
+
+**The Play Console is set up and the next action is the closed-testing upload.** A
+step-by-step runbook, kept current while the Console was walked, is published at
+https://claude.ai/code/artifact/c57b42fb-0072-4e9c-9a48-091f7d700e2f — read it before
+advising on anything release-related, since it carries the reasoning and not just the
+steps.
+
+Done in the Console, so do not re-plan any of it: the **personal developer account is
+created and fully verified** (identity, Android device and phone; $25 paid; owner
+`vinayshaw.personal@gmail.com`); the **app entry exists** as `VaultKeeper: Offline
+Passwords`, free and in Tools; **all ten App content declarations are actioned** —
+Data safety as *no data collected, no data shared*, target audience 18+ only, content
+rating Everyone, no financial features, no advertising ID; and the **main store
+listing is complete**, with all eight screenshots, the icon and the feature graphic.
+
+**Next: create the closed track, enrol in Play App Signing on that first upload, push
+the AAB, add twelve testers, roll out.** The Dashboard reads `0 testers currently
+opted-in`, and the fourteen days do not begin until they actually opt in.
+
+Four things learned walking it that contradict the obvious assumption:
+
+- **Nothing about the listing is deferrable.** Play gates the closed track behind
+  *Finish setting up your app*, which holds the App content declarations **and** the
+  main store listing. The natural plan — upload first, polish the listing during the
+  fourteen days — is not possible.
+- **Account verification gates app *creation***, not merely publishing. Create app
+  stays disabled until it clears.
+- **Production access review is up to seven days** by Google's own documentation, not
+  the forty-eight hours widely quoted.
+- **`versionCode 1` is still unspent and is burned permanently by the first upload.**
+  Play refuses a repeat even for a discarded release, so every rebuild after that needs
+  `versionCode = 2`, then 3.
+
+Two documents in this repo are only *sources*, and both went stale within a day of
+being written. `privacy/index.html` is served to the world from a **separate public
+repo**, so every policy change is two pushes and only the second one counts — it is
+currently live and correct. And `playstore/listing.md` holds paste-ready copy whose
+**long lines are deliberate**: Play preserves newlines literally, so re-wrapping the
+prose would break paragraphs mid-sentence on a phone.
+
 What is still open:
 
 - **The upload key exists and release builds are signed.** It lives at `C:/Users/abhis/keys/vaultkeeper-upload.jks` (alias `upload`, RSA 4096, valid to January 2054), and its four properties are in `~/.gradle/gradle.properties` — outside the repo, as the signing note under Build configuration explains. `assembleRelease` emits `app-release.apk` and `bundleRelease` a 9.0 MB `app-release.aab`; both verify (`apksigner verify`, `jarsigner -verify`). **Not yet enrolled in Play App Signing**, which is what makes a lost upload key a support ticket rather than the end of the app — do that on the first Console upload.
