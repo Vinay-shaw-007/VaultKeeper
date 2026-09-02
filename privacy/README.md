@@ -6,18 +6,26 @@ any static host as-is.
 
 ## Contact address
 
-The page lists `vinayshaw108@gmail.com`, in two places — the "Who this policy
+The page lists `vinayshaw.personal@gmail.com`, in two places — the "Who this policy
 covers" list and the closing "Contact" section. Both are `mailto:` links. If it ever
-changes, change both:
+changes, change both, and check nothing was missed:
 
 ```
-grep -n vinayshaw108@gmail.com privacy/index.html
+grep -rn @gmail.com privacy/
 ```
 
-Note this is deliberately not the address on the git commits in this repository. A
-policy page is indexed by search engines and scraped harder than a store listing, so
-keeping the published contact separate from the development identity is worth
-maintaining.
+This address must stay reachable for as long as the app is listed. A policy page is
+indexed by search engines and scraped harder than a store listing, so expect it to
+attract spam; that is the cost of the contact obligation, not a reason to publish an
+address you do not read.
+
+It replaced `vinayshaw108@gmail.com` on 2 September 2026. That address had been
+chosen to keep the published contact separate from the identity on the git commits
+(`abhishaw5339@gmail.com`), and **that separation no longer exists** — the new
+contact is the account identity. It is a reasonable trade for having one inbox
+instead of two, but it is a trade: the address on this page is now the same one a
+scraper can tie to the account that owns the Play listing. If the separation is ever
+wanted back, it is this file that has to change, not the account.
 
 ## Where to host it
 
