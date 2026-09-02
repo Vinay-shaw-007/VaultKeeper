@@ -12,6 +12,14 @@
         copy of the encrypted vault sitting in a cloud backup. Every byte this app stores is vault
         data, so there is nothing left worth backing up; turning the whole mechanism off removes
         the failure mode rather than trying to enumerate files to exclude.
+
+        tools:ignore="DataExtractionRules" is the companion to that decision. Lint asks every app
+        to declare android:dataExtractionRules, and the placeholder XMLs it wants were deleted
+        deliberately when backup was switched off. Those files describe which paths to include in
+        a backup or a device transfer, so they only mean anything to a mechanism this app has
+        disabled: adding them back would suggest to the next reader that some data here is
+        eligible to leave the device, which is the exact belief the line above exists to remove.
+        Suppressing is the honest answer, and it is scoped to this element rather than the file.
     -->
     <application
         android:name=".VaultKeeperApplication"
@@ -19,7 +27,8 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.VaultKeeper">
+        android:theme="@style/Theme.VaultKeeper"
+        tools:ignore="DataExtractionRules">
         <activity
             android:name=".MainActivity"
             android:exported="true"

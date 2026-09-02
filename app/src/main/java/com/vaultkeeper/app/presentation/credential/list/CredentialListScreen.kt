@@ -44,6 +44,7 @@ import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -102,7 +103,7 @@ fun CredentialListScreen(
     // "now" happened to be when that row first composed, which showed up on device as a list
     // where a newer entry claimed to be older than an older one. Hoisting the clock into state
     // and passing it down makes time an explicit input, so every row re-renders when it ticks.
-    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(RELATIVE_TIME_TICK_MILLIS)
