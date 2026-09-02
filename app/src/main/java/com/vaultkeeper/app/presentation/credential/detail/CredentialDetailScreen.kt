@@ -26,6 +26,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -119,9 +121,9 @@ private fun CredentialDetailContent(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        DetailField(label = "Site", value = credential.siteName.ifBlank { "-" })
-        DetailField(label = "URL", value = credential.siteUrl?.ifBlank { null } ?: "-")
-        DetailField(label = "Group", value = credential.group?.name ?: "-")
+        DetailField(label = "Site", value = credential.siteName.ifBlank { EMPTY_FIELD })
+        DetailField(label = "URL", value = credential.siteUrl?.ifBlank { null } ?: EMPTY_FIELD)
+        DetailField(label = "Group", value = credential.group?.name ?: EMPTY_FIELD)
         DetailField(label = "Username", value = credential.username)
 
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -135,7 +137,14 @@ private fun CredentialDetailContent(
                     text = if (passwordVisible) credential.password else "••••••••••",
                     style = MaterialTheme.typography.bodyLarge,
                     fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        // The "Password" label above already names the field, so this only has to
+                        // carry the value -- and ten bullet characters are not a value.
+                        .clearAndSetSemantics {
+                            contentDescription =
+                                if (passwordVisible) credential.password else "Hidden"
+                        },
                 )
                 IconButton(onClick = { passwordVisible = !passwordVisible }) {
                     Icon(
@@ -186,6 +195,10 @@ private fun CredentialDetailContent(
     }
 }
 
+// The dash the three call sites above pass for a missing value, named so the semantics override
+// below and those call sites cannot drift apart.
+private const val EMPTY_FIELD = "-"
+
 @Composable
 private fun DetailField(label: String, value: String) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -194,7 +207,18 @@ private fun DetailField(label: String, value: String) {
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Text(text = value, style = MaterialTheme.typography.bodyLarge)
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyLarge,
+            // The dash is a typographic placeholder for an empty field. Sighted, it reads as
+            // "nothing here"; spoken, it is either silence or the word "dash", neither of which
+            // tells a screen-reader user that the field exists and is simply unset.
+            modifier = if (value == EMPTY_FIELD) {
+                Modifier.clearAndSetSemantics { contentDescription = "Not set" }
+            } else {
+                Modifier
+            },
+        )
     }
 }
 

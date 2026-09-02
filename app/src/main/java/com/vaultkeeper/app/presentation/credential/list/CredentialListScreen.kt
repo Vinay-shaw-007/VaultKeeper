@@ -55,6 +55,11 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -382,18 +387,32 @@ private fun GroupHeader(
         label = "group chevron",
     )
 
+    // LEARN: The header is one control to TalkBack, not three things that happen to sit in a row.
+    // Left alone it announced "Collapse Banking, Banking, 4" -- the chevron's own description, then
+    // the title again, then a bare number with nothing saying what it counts. So the chevron goes
+    // silent (it is decorative once the row itself is labelled), the row declares Role.Button with
+    // an onClickLabel, and the state travels as stateDescription rather than being baked into the
+    // icon's label. That last part is what lets TalkBack say "expanded" in the user's own language
+    // and announce the change when it flips, which a contentDescription cannot do.
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .clickable(onClick = onToggle)
+                .clickable(
+                    onClickLabel = if (expanded) "Collapse group" else "Expand group",
+                    role = Role.Button,
+                    onClick = onToggle,
+                )
+                .semantics {
+                    stateDescription = if (expanded) "Expanded" else "Collapsed"
+                }
                 .padding(start = 4.dp, end = 8.dp, top = 8.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 painter = painterResource(R.drawable.ic_expand_more),
-                contentDescription = if (expanded) "Collapse $title" else "Expand $title",
+                contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.rotate(rotation),
             )
@@ -412,6 +431,11 @@ private fun GroupHeader(
                 text = count.toString(),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                // Sighted readers get "what" from the column it sits in; a screen reader gets
+                // "4" and nothing else, so the unit has to be said out loud.
+                modifier = Modifier.clearAndSetSemantics {
+                    contentDescription = if (count == 1) "1 credential" else "$count credentials"
+                },
             )
         }
     }
@@ -559,7 +583,11 @@ private fun CredentialCard(
     onToggleReveal: () -> Unit,
     onOpen: () -> Unit,
 ) {
-    Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClickLabel = "Open credential", role = Role.Button, onClick = onOpen),
+    ) {
         Row(
             modifier = Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -591,7 +619,21 @@ private fun CredentialCard(
                     text = if (revealed) credential.password else "••••••••••",
                     style = MaterialTheme.typography.bodyMedium,
                     fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.padding(top = 4.dp),
+                    modifier = Modifier
+                        .padding(top = 4.dp)
+                        // Masked, this is announced as ten bullet characters: not a leak, since
+                        // the mask is fixed width and says nothing about the real password, but
+                        // noise that never resolves into a field name. Revealed, the password is
+                        // read aloud, and that is deliberate rather than an oversight -- the user
+                        // tapped to reveal it, and speech is the only way a screen-reader user can
+                        // read their own password at all.
+                        .clearAndSetSemantics {
+                            contentDescription = if (revealed) {
+                                "Password, ${credential.password}"
+                            } else {
+                                "Password hidden"
+                            }
+                        },
                 )
             }
             IconButton(onClick = onToggleReveal) {
