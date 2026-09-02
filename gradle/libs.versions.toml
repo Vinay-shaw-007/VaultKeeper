@@ -1,6 +1,6 @@
 [versions]
 # --- Toolchain ---------------------------------------------------------------
-agp = "9.3.2"
+agp = "9.4.0"
 kotlin = "2.4.10"
 # KSP 2.3.x is decoupled from the Kotlin version (KSP1 dropped) and supports AGP 9 built-in
 # Kotlin natively from 2.3.6 up, so no kotlin.sourceSets workaround is needed.
