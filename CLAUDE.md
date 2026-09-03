@@ -16,57 +16,71 @@ The unlock is cryptographic, not cosmetic: the SQLCipher passphrase exists only 
 
 ## Play Store launch — live status (as of 2026-09-03)
 
-**The AAB is uploaded to the closed track as a draft release; countries and testers are
-what remain.** A step-by-step runbook, kept current while the Console was walked, is
-published at https://claude.ai/code/artifact/c57b42fb-0072-4e9c-9a48-091f7d700e2f — read
+**Release `1 (1.0)` is in review on the closed track; the next move belongs to Google.** A
+step-by-step runbook, kept current while the Console was walked, is published at
+https://claude.ai/code/artifact/c57b42fb-0072-4e9c-9a48-091f7d700e2f — read
 it before advising on anything release-related, since it carries the reasoning and not
 just the steps.
 
 Done in the Console, so do not re-plan any of it: the **personal developer account is
 created and fully verified** (identity, Android device and phone; $25 paid; owner
 `vinayshaw.personal@gmail.com`); the **app entry exists** as `VaultKeeper: Offline
-Passwords`, free and in Tools; **all ten App content declarations are actioned** —
-Data safety as *no data collected, no data shared*, target audience 18+ only, content
-rating Everyone, no financial features, no advertising ID; the **main store
-listing is complete**, with all eight screenshots, the icon and the feature graphic;
-and **`app-release.aab` is uploaded** to `Closed testing – Alpha` as draft release
-`1 (1.0)`, with release notes for one language.
+Passwords`, free and in Tools; **all ten App content declarations are actioned**;
+the **main store listing is complete**, with all eight screenshots, the icon and the
+feature graphic; `app-release.aab` is **uploaded to `Closed testing – Alpha`**;
+**India** is the only country on the track; an **email list of 5 testers** is selected
+with `vinayshaw.personal@gmail.com` as the feedback channel; and **14 changes were
+submitted for review on 2026-09-03**.
 
-**Next: select countries/regions (currently 0), collect the twelve tester addresses,
-then preview, confirm and send the release for review.** The track reads `1 of 4
-complete`. The rollout is deliberately held until the addresses exist — the fourteen
-days start on tester opt-in, not on rollout, so holding costs nothing.
+**Next: collect the remaining seven tester addresses and add them to the email list.**
+That needs no new release and no second review. The fourteen days complete fourteen days
+after the *twelfth* person has opted in and stayed opted in.
 
-Six things learned walking it that contradict the obvious assumption:
+Eight things learned walking it that contradict the obvious assumption:
 
 - **Nothing about the listing is deferrable.** Play gates the closed track behind
   *Finish setting up your app*, which holds the App content declarations **and** the
-  main store listing. The natural plan — upload first, polish the listing during the
-  fourteen days — is not possible.
-- **Account verification gates app *creation***, not merely publishing. Create app
-  stays disabled until it clears.
-- **Production access review is up to seven days** by Google's own documentation, not
-  the forty-eight hours widely quoted.
-- **`versionCode 1` is now spent.** Play accepted it on 2026-09-03 and refuses a repeat
-  even for a discarded release, so **every rebuild from here needs `versionCode = 2`**,
-  then 3. This is now a hard constraint, not a warning.
-- **Play App Signing needed no enrolment decision.** Play enrols new apps automatically:
-  the release form already read *"Releases are signed by Google Play"* before anything
-  was uploaded, and the App signing page shows the app signing key `In use` and
-  Google-held. The upload key certificate registered itself on the first upload, and
-  `Request upload key reset` is available — so a lost upload key is a support ticket,
-  not the end of the app.
-- **The closed `Alpha` track already existed.** Play creates one by default, so there
-  was no track to create.
+  main store listing.
+- **Account verification gates app *creation***, not merely publishing.
+- **A closed-track review is not twenty to thirty minutes.** Play's own confirmation
+  dialog says *"Reviews are typically completed within 7 days, but may take longer."*
+  Before that, Play runs **quick checks** for up to ~15 minutes and refuses to send the
+  submission at all if one fails.
+- **`versionCode 1` is spent.** Play accepted it on 2026-09-03 and refuses a repeat even
+  for a discarded release, so **every rebuild from here needs `versionCode = 2`**, then 3.
+- **Play App Signing needed no enrolment decision.** Play enrols new apps automatically;
+  the release form read *"Releases are signed by Google Play"* before anything was
+  uploaded. The upload key certificate registered itself on the first upload — its
+  fingerprints match `vaultkeeper-upload.jks` exactly — and `Request upload key reset`
+  exists, so a lost upload key is a support ticket, not the end of the app.
+- **The closed `Alpha` track already existed.** Play creates one by default.
+- **The `Sign in details` declaration (formerly `App access`) blocked the submission, and
+  "Yes" was the more accurate answer.** Play's automated scanner launched the bundle,
+  screenshotted the *Create a PIN* screen, and raised *Missing sign in details* — its
+  checker cannot tell "create a PIN" from "enter a PIN". The declaration was `No`; it is
+  now `Yes` with **instructions and no credentials** (only `Name` is required; username
+  and password are optional). That is not a capitulation: Play's own "Yes" list names
+  **biometric authentication**, which this app offers, and the free-text field explicitly
+  invites "instructions on how to bypass biometric logins". The alternative, *Proceed
+  anyway*, carries an explicit "may still be rejected" acknowledgement.
+- **`FLAG_SECURE` does not stop Play's own scanner.** The runbook used to promise the
+  pre-launch screenshots would come back black; Google captured a perfectly legible shot
+  of the PIN screen. `FLAG_SECURE` still works on device (verified with `adb screencap`),
+  so nothing is broken — but do not read a readable screenshot in Play's tooling as a bug.
+
+**An email list is editable without a new release**, exactly like a Google Group, so the
+Group only matters if someone else should manage membership. Adding testers later needs
+no re-review. **India being the only country is a real recruiting constraint**: a tester
+whose Play account country is not India cannot opt in, and that country is tied to the
+payment profile with a cooldown.
 
 **The applicationId moved twice, and only the second value is real.** When
 `com.vaultkeeper.app` came back as taken during app creation, the Console was given
 `com.vinayshaw.vaultkeeper` while the build file was given `com.vaidvana.vaultkeeper` —
 two different substitutes for one rejected name, never the same string, so this was not
 drift between copies that once agreed. Play's copy won because a package name is fixed
-at app creation and cannot be edited, and Google had `com.vinayshaw.vaultkeeper` under
-Android developer verification with status *Registered*. **Read the Console's own value
-before trusting any local note about the package name, including this file.**
+at app creation and cannot be edited. **Read the Console's own value before trusting any
+local note about the package name, including this file.**
 
 Two documents in this repo are only *sources*, and both went stale within a day of
 being written. `privacy/index.html` is served to the world from a **separate public
@@ -78,6 +92,7 @@ mid-sentence on a phone.
 
 What is still open:
 
+- **The uploaded bundle carries no native debug symbols**, which Play warns about on every upload: `libsqlcipher.so` is native code and no symbol file was attached, so native crashes and ANRs will be harder to read in Play Console. It is advisory, it did not block anything, and it **cannot be fixed on `versionCode 1`** — symbols ship inside the artifact, so it needs a new bundle. Worth adding to the next release via `ndk { debugSymbolLevel = "FULL" }` on the release build type.
 - **The upload key is registered with Play and is still a single copy on one machine.** It lives at `C:/Users/abhis/keys/vaultkeeper-upload.jks` (alias `upload`, RSA 4096, valid to January 2054), its four properties are in `~/.gradle/gradle.properties` — outside the repo, as the signing note under Build configuration explains — and its fingerprints are confirmed to match what Play now expects (SHA-256 `68:9A:CF:…:53:90`). Back it up off this machine: it signs every future upload, and while a reset is possible it is a support round-trip.
 - **R8 is on and verified end to end on hardware.** `optimization { enable = true }`; see the two R8 notes under Build configuration. Nothing here is outstanding.
 - **A 6-digit PIN is now the minimum, and raising it needed two constants rather than one.** `MIN_PIN_LENGTH` is 6 and governs creation; `MIN_UNLOCK_PIN_LENGTH` stays 4 and governs what the unlock keypad will submit. The vault stores no record of how long the existing PIN is, only a blob it unwraps, so gating the unlock path on the new policy would permanently lock out a vault created under the old one. The dots follow the *policy* (six placeholders), the confirm button follows the *floor* — that split was got wrong once and reported from the device, so do not "simplify" the two constants into one. What is still open here is an escalating lockout; the flat five-strike one is unchanged.
