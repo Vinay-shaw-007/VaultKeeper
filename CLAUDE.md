@@ -107,7 +107,7 @@ Run from the project root. The shell here is PowerShell (use `.\gradlew.bat`); u
 | Task | Command |
 | --- | --- |
 | Debug APK | `.\gradlew.bat assembleDebug` |
-| Install on device/emulator | `.\gradlew.bat installDebug` |
+| Install on device/emulator | `.\gradlew.bat installDebug` — installs `com.vinayshaw.vaultkeeper.debug`, beside the Play build |
 | Unit tests (JVM) | `.\gradlew.bat testDebugUnitTest` |
 | Single unit test | `.\gradlew.bat testDebugUnitTest --tests "com.vaultkeeper.app.ExampleUnitTest.addition_isCorrect"` |
 | Instrumented tests (needs a running device) | `.\gradlew.bat connectedDebugAndroidTest` |
@@ -122,7 +122,11 @@ Android Lint is the only static analysis configured — there is no ktlint, dete
 **It caught the same file a second time during the schema collapse**, and the second failure is worth understanding because the first check *passed*. `VaultDatabaseEncryptionTest` registered `CredentialsMigration1To2` on a builder that only ever creates a fresh database, so the migration never ran and the reference was invisible — right up until the file it pointed at was deleted. Running `compileDebugAndroidTestKotlin` while the dead source still existed reported success. The lesson is narrower than "run the androidTest compile": **run it after the deletion, not before**, because a green compile only proves the code that exists right now agrees with itself.
 
 
-**`connectedDebugAndroidTest` uninstalls the app when it finishes**, and uninstalling takes the vault with it — the database, the wrapped passphrase in `SharedPreferences`, and the app's Keystore entries. That is AGP's normal teardown for the androidTest variant, and it is destructive on any device holding a real vault. Check `adb shell pm list packages | grep vaultkeeper` *before* running it, and prefer an emulator for the instrumented suite; the only recovery from a wiped vault is an export file and the passphrase that opens it.
+**Debug builds install beside the Play build, not over it.** The `debug` build type carries `applicationIdSuffix = ".debug"` and `versionNameSuffix = "-debug"`, so `installDebug` produces `com.vinayshaw.vaultkeeper.debug`, labelled **VaultKeeper Debug** via a `src/debug/res` override of `app_name`. That is not cosmetic. The developer is also tester number one, so a Play release build and a Gradle debug build now want the same phone; without the suffix `installDebug` would collide with the closed-test install, and because the two are signed with different keys Android refuses the replacement and demands an uninstall first.
+
+**Uninstalling takes the vault with it** — the database, the wrapped passphrase in `SharedPreferences`, and the app's Keystore entries, whose master key is non-exportable and does not come back. `connectedDebugAndroidTest` arms exactly that, since AGP uninstalls the app as ordinary teardown for the androidTest variant. With the suffix it can only ever remove `com.vinayshaw.vaultkeeper.debug`, which is why the suffix is a safety feature rather than a convenience. The only recovery from a wiped vault is an export file and the passphrase that opens it.
+
+The suffix cost no source change, for the same reason the applicationId move did: nothing in `src/main` hardcodes its own package. It does change what `ExampleInstrumentedTest` asserts — androidTest runs the debug variant, so it pins `com.vinayshaw.vaultkeeper.debug` literally. Do not "simplify" that by stripping the suffix: both halves are worth failing on, since the base id going astray breaks the Play listing and the suffix vanishing puts debug builds back on top of the tester install.
 
 **Instrumented test methods cannot use backtick names with spaces.** The JVM suites do it everywhere, so it looks like the house style, but `minSdk 29` means DEX version 039 and spaces in a `SimpleName` are only legal from 040 (`minSdk 35`). The failure is `com.android.tools.r8.internal.my: Space characters in SimpleName '…' are not allowed prior to DEX version 040`, raised by `dexBuilderDebugAndroidTest`. Note where that is: **`compileDebugAndroidTestKotlin` passes** — compilation is fine and only dexing rejects it, so the check CLAUDE.md recommends for entity changes will not catch this one. Instrumented tests use camelCase names; keep them that way.
 
