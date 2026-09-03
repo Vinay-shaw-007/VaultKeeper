@@ -20,11 +20,15 @@ There is nothing there that can reach a network.
 
 ## Status
 
-Feature-complete and being prepared for a first Google Play release. Signed
-release builds, R8 enabled and verified end to end on hardware, listing assets
-generated, [privacy policy published](https://vinay-shaw-007.github.io/vaultkeeper-privacy/).
-What remains is Play Console paperwork — Data safety, content rating, target
-audience — and the fourteen-day closed test.
+Live on Google Play closed testing as `com.vinayshaw.vaultkeeper`. Release
+`1 (1.0)` cleared review on 3 September 2026 and is installable by invited
+testers in India. R8 is enabled and verified end to end on hardware, and the
+[privacy policy](https://vinay-shaw-007.github.io/vaultkeeper-privacy/) is
+published and matches the shipped bundle.
+
+What remains is not code: twelve testers must be opted in continuously for
+fourteen days before production access can be requested. `versionCode 1` is
+spent, so every future build needs `versionCode = 2`, then 3.
 
 ## What it does
 
@@ -99,7 +103,7 @@ repository root; PowerShell uses `.\gradlew.bat`.
 | Task | Command |
 | --- | --- |
 | Debug APK | `.\gradlew.bat assembleDebug` |
-| Install on a device | `.\gradlew.bat installDebug` |
+| Install on a device | `.\gradlew.bat installDebug` (installs `com.vinayshaw.vaultkeeper.debug`) |
 | Unit tests (JVM) | `.\gradlew.bat testDebugUnitTest` |
 | Instrumented tests (needs a device) | `.\gradlew.bat connectedDebugAndroidTest` |
 | Lint | `.\gradlew.bat lintDebug` |
@@ -111,9 +115,12 @@ Two traps worth knowing before you hit them:
   DAO, or anything `app/src/androidTest` touches, run
   `.\gradlew.bat compileDebugAndroidTestKotlin` as well — and run it *after* any
   deletion, since a green compile only proves the code that exists agrees with itself.
-- **`connectedDebugAndroidTest` uninstalls the app when it finishes**, which takes
-  the vault with it — database, wrapped passphrase and Keystore entries. Prefer an
-  emulator for the instrumented suite.
+- **Uninstalling takes the vault with it** — database, wrapped passphrase and
+  Keystore entries, whose master key is non-exportable and does not come back.
+  `connectedDebugAndroidTest` does exactly that as ordinary AGP teardown. The
+  debug build type carries `applicationIdSuffix = ".debug"`, so it can only ever
+  remove `com.vinayshaw.vaultkeeper.debug`, never a release install sitting beside
+  it — which is the point of the suffix.
 
 Release builds need signing properties in `~/.gradle/gradle.properties`; without
 them the build still succeeds and simply produces an unsigned APK.
