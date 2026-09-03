@@ -30,7 +30,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.vaidvana.vaultkeeper"
+        applicationId = "com.vinayshaw.vaultkeeper"
         minSdk = 29
         targetSdk = 37
         versionCode = 1

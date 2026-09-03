@@ -21,10 +21,10 @@ class ExampleInstrumentedTest {
         //
         // This asserts the applicationId, not the namespace, and the two differ here on purpose --
         // see the note in app/build.gradle.kts. getPackageName() returns the install identity, so
-        // this is com.vaidvana.vaultkeeper even though this very file declares package
+        // this is com.vinayshaw.vaultkeeper even though this very file declares package
         // com.vaultkeeper.app. That divergence is the point of the assertion: it is the one test
         // that would catch the applicationId being changed by accident.
         val appContext = InstrumentationRegistry.getInstrumentation().targetContext
-        assertEquals("com.vaidvana.vaultkeeper", appContext.packageName)
+        assertEquals("com.vinayshaw.vaultkeeper", appContext.packageName)
     }
 }
