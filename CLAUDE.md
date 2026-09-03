@@ -134,6 +134,8 @@ The SDK location comes from the untracked `local.properties`; a fresh clone need
 
 **`adb` is not on PATH on this machine.** Call it by full path when checking for a device before `installDebug` or `connectedDebugAndroidTest`: `& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" devices -l`.
 
+**Git Bash mangles device paths in both directions, and the fix for one half breaks the other.** `adb push src /sdcard/Download/x` silently rewrites the destination to `C:/Program Files/Git/sdcard/Download/x` and dies with `remote secure_mkdirs() failed`. Setting `MSYS_NO_PATHCONV=1` stops that — and also stops the *local* path being converted, so a Unix-form source like `/c/Users/...` is then handed verbatim to a Windows binary that cannot read it. The combination that works is `MSYS_NO_PATHCONV=1` **plus a Windows-form source**: `MSYS_NO_PATHCONV=1 adb.exe push C:/Users/... /sdcard/Download/x`. Hash both sides afterwards rather than trusting the transfer — `adb push` prints `1 file pushed` on its first line and then errors on the second, so the success message alone means nothing.
+
 ### Expected build output
 
 `clean build` is warning-free: zero Gradle warnings and zero Kotlin compiler warnings. Treat a new warning as a regression to fix, not as noise to document.
