@@ -16,7 +16,7 @@ The unlock is cryptographic, not cosmetic: the SQLCipher passphrase exists only 
 
 ## Play Store launch — live status (as of 2026-09-03)
 
-**Release `1 (1.0)` is in review on the closed track; the next move belongs to Google.** A
+**Release `1 (1.0)` is LIVE on the closed track** — `Available to selected testers`, released 2026-09-03 14:05. Opt-in link: https://play.google.com/apps/testing/com.vinayshaw.vaultkeeper — the store listing (https://play.google.com/store/apps/details?id=com.vinayshaw.vaultkeeper) only resolves for a tester who has already opted in. A
 step-by-step runbook, kept current while the Console was walked, is published at
 https://claude.ai/code/artifact/c57b42fb-0072-4e9c-9a48-091f7d700e2f — read
 it before advising on anything release-related, since it carries the reasoning and not
@@ -32,7 +32,7 @@ feature graphic; `app-release.aab` is **uploaded to `Closed testing – Alpha`**
 with `vinayshaw.personal@gmail.com` as the feedback channel; and **14 changes were
 submitted for review on 2026-09-03**.
 
-**Next: collect the remaining seven tester addresses and add them to the email list.**
+**Next: send the opt-in link to the six testers already on the list, and collect the remaining six addresses.**
 That needs no new release and no second review. The fourteen days complete fourteen days
 after the *twelfth* person has opted in and stayed opted in.
 
@@ -42,10 +42,7 @@ Eight things learned walking it that contradict the obvious assumption:
   *Finish setting up your app*, which holds the App content declarations **and** the
   main store listing.
 - **Account verification gates app *creation***, not merely publishing.
-- **A closed-track review is not twenty to thirty minutes.** Play's own confirmation
-  dialog says *"Reviews are typically completed within 7 days, but may take longer."*
-  Before that, Play runs **quick checks** for up to ~15 minutes and refuses to send the
-  submission at all if one fails.
+- **The review estimate and the reality were far apart, in the useful direction.** Play's confirmation dialog says *"Reviews are typically completed within 7 days, but may take longer"* — this first closed-track release cleared in about an hour on 2026-09-03. Promise testers days, not hours: one data point is not a pattern. Separately, before a submission reaches Google at all, Play runs **quick checks** for up to ~15 minutes and refuses to send it if one fails.
 - **`versionCode 1` is spent.** Play accepted it on 2026-09-03 and refuses a repeat even
   for a discarded release, so **every rebuild from here needs `versionCode = 2`**, then 3.
 - **Play App Signing needed no enrolment decision.** Play enrols new apps automatically;
