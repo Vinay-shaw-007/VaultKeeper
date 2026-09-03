@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    LEARN: a debug-only override of app_name, so the two installs are tellable apart.
+
+    The debug build carries applicationIdSuffix ".debug" and therefore sits beside the Play
+    build on the same device. Both would otherwise be labelled "VaultKeeper" in the launcher
+    and, more dangerously, in Android's autofill service picker: only one autofill service can
+    be active at a time, and choosing the wrong identical entry is a silent mistake.
+
+    This lives in a debug source set rather than a resValue in build.gradle.kts because
+    app_name is already declared in src/main; a resValue would collide with it, while a
+    variant source set simply overrides it.
+
+    Keep it short. The autofill dataset row sizes to the anchored field and truncates at
+    roughly fourteen characters, which is why the service label matters here at all.
+-->
+<resources>
+    <string name="app_name">VaultKeeper Debug</string>
+</resources>

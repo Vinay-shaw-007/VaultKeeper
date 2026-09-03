@@ -61,6 +61,29 @@ android {
     }
 
     buildTypes {
+        debug {
+            // LEARN: the debug build installs *beside* the Play build, never over it.
+            //
+            // Both variants were com.vinayshaw.vaultkeeper until this suffix existed, which made
+            // installDebug fight the closed-test install on the same phone. That fight is not a
+            // clean overwrite: debug is signed with the local debug keystore and the Play build
+            // with the upload key, so Android refuses the replacement and demands an uninstall
+            // first -- and uninstalling takes the vault with it. The database, the wrapped
+            // SQLCipher passphrase in SharedPreferences and the app's Keystore entries all live
+            // in app storage, and the Keystore master key is non-exportable, so there is no
+            // recovery from that beyond an export file.
+            //
+            // The same trap is armed by connectedDebugAndroidTest, which uninstalls the app as
+            // ordinary AGP teardown. With the suffix it can only ever remove .debug.
+            //
+            // Nothing in src/main hardcodes its own package -- the autofill code reads
+            // context.packageName throughout -- so the suffix costs no source change. It does
+            // change what ExampleInstrumentedTest must assert, because androidTest runs the
+            // debug variant; see the note there.
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
+
         release {
             // Null until the upload key exists, which leaves the artifact unsigned rather than
             // failing the build. Play requires a signed bundle; an unsigned APK is good only for
