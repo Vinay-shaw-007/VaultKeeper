@@ -32,9 +32,12 @@ feature graphic; `app-release.aab` is **uploaded to `Closed testing – Alpha`**
 with `vinayshaw.personal@gmail.com` as the feedback channel; and **14 changes were
 submitted for review on 2026-09-03**.
 
-**Next: send the opt-in link to the six testers already on the list, and collect the remaining six addresses.**
+**Next: recruit the last two testers — 10 of the required 12 had opted in as of 2026-09-05.**
 That needs no new release and no second review. The fourteen days complete fourteen days
-after the *twelfth* person has opted in and stayed opted in.
+after the *twelfth* person has opted in and stayed opted in, and the requirement is twelve
+opted in **continuously**, so recruiting past twelve is what stops one person opting out
+mid-window from costing everybody the wait. Ask the Console for the live count rather than
+trusting this line — it changes without anything in the repo changing.
 
 Eight things learned walking it that contradict the obvious assumption:
 
