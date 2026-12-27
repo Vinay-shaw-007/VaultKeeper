@@ -25,8 +25,12 @@ android {
     // package declaration and import for no behavioural gain, and applicationId can never change
     // again now that it is the published identity -- Play never lets a package name be reused.
     namespace = "com.vaultkeeper.app"
+    // Which Android the code is checked against, not which one it runs on or behaves like: those are
+    // minSdk and targetSdk below. Libraries set the floor, and Compose 1.13 needs at least 37.1.
     compileSdk {
-        version = release(37)
+        version = release(37) {
+            minorApiLevel = 2
+        }
     }
 
     defaultConfig {

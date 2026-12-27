@@ -12,7 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -25,7 +26,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,9 +40,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
@@ -56,6 +53,7 @@ import com.vaultkeeper.app.domain.usecase.ExportVaultUseCase
 import com.vaultkeeper.app.presentation.components.PinDots
 import com.vaultkeeper.app.presentation.components.PinPad
 import com.vaultkeeper.app.presentation.components.PinStatusLine
+import com.vaultkeeper.app.presentation.components.SecretField
 import com.vaultkeeper.app.presentation.lock.GateUiState
 import com.vaultkeeper.app.security.PinManager
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
@@ -82,9 +80,9 @@ fun VaultBackupScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
 
-    var exportPassphrase by remember { mutableStateOf("") }
-    var exportConfirmation by remember { mutableStateOf("") }
-    var importPassphrase by remember { mutableStateOf("") }
+    val exportPassphrase = remember { TextFieldState() }
+    val exportConfirmation = remember { TextFieldState() }
+    val importPassphrase = remember { TextFieldState() }
 
     val activity = LocalActivity.current as? FragmentActivity
     val biometricReady = activity != null && viewModel.gate.biometricReady
@@ -99,8 +97,8 @@ fun VaultBackupScreen(
             viewModel.cancelExport()
         } else {
             viewModel.exportTo(uri.toString())
-            exportPassphrase = ""
-            exportConfirmation = ""
+            exportPassphrase.clearText()
+            exportConfirmation.clearText()
         }
     }
 
@@ -123,9 +121,9 @@ fun VaultBackupScreen(
             gate = gate,
             biometricReady = biometricReady,
             onDigit = viewModel.gate::dismissError,
-            onSubmitPin = { pin -> viewModel.submitReauthPin(pin, exportPassphrase) },
+            onSubmitPin = { pin -> viewModel.submitReauthPin(pin, exportPassphrase.text.toString()) },
             onUseBiometric = {
-                activity?.let { viewModel.reauthWithBiometric(it, exportPassphrase) }
+                activity?.let { viewModel.reauthWithBiometric(it, exportPassphrase.text.toString()) }
             },
             onDismiss = viewModel::cancelExport,
         )
@@ -177,9 +175,12 @@ fun VaultBackupScreen(
                     confirmation = exportConfirmation,
                     enabled = !state.busy,
                     working = state.exportStage == ExportStage.Working,
-                    onPassphraseChange = { exportPassphrase = it },
-                    onConfirmationChange = { exportConfirmation = it },
-                    onExport = { viewModel.beginExport(exportPassphrase, exportConfirmation) },
+                    onExport = {
+                        viewModel.beginExport(
+                            exportPassphrase.text.toString(),
+                            exportConfirmation.text.toString(),
+                        )
+                    },
                 )
 
                 ImportCard(
@@ -188,15 +189,14 @@ fun VaultBackupScreen(
                     enabled = !state.busy,
                     working = state.importing,
                     onChooseFile = { openDocument.launch(arrayOf("*/*")) },
-                    onPassphraseChange = { importPassphrase = it },
                     onClearFile = {
                         viewModel.clearImportFile()
-                        importPassphrase = ""
+                        importPassphrase.clearText()
                     },
                     onImport = {
                         state.selectedImportUri?.let { uri ->
-                            viewModel.import(uri, importPassphrase)
-                            importPassphrase = ""
+                            viewModel.import(uri, importPassphrase.text.toString())
+                            importPassphrase.clearText()
                         }
                     },
                 )
@@ -249,12 +249,10 @@ private fun MessageBanner(
 
 @Composable
 private fun ExportCard(
-    passphrase: String,
-    confirmation: String,
+    passphrase: TextFieldState,
+    confirmation: TextFieldState,
     enabled: Boolean,
     working: Boolean,
-    onPassphraseChange: (String) -> Unit,
-    onConfirmationChange: (String) -> Unit,
     onExport: () -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -278,23 +276,23 @@ private fun ExportCard(
                 color = MaterialTheme.colorScheme.error,
             )
 
-            PassphraseField(
-                value = passphrase,
-                onValueChange = onPassphraseChange,
+            SecretField(
+                state = passphrase,
                 label = "Export passphrase",
+                noun = "passphrase",
                 enabled = enabled,
                 supportingText = "At least ${ExportVaultUseCase.MIN_PASSPHRASE_LENGTH} characters",
             )
-            PassphraseField(
-                value = confirmation,
-                onValueChange = onConfirmationChange,
+            SecretField(
+                state = confirmation,
                 label = "Confirm passphrase",
+                noun = "passphrase",
                 enabled = enabled,
             )
 
             Button(
                 onClick = onExport,
-                enabled = enabled && passphrase.isNotEmpty() && confirmation.isNotEmpty(),
+                enabled = enabled && passphrase.text.isNotEmpty() && confirmation.text.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 if (working) {
@@ -314,11 +312,10 @@ private fun ExportCard(
 @Composable
 private fun ImportCard(
     selectedFile: String?,
-    passphrase: String,
+    passphrase: TextFieldState,
     enabled: Boolean,
     working: Boolean,
     onChooseFile: () -> Unit,
-    onPassphraseChange: (String) -> Unit,
     onClearFile: () -> Unit,
     onImport: () -> Unit,
 ) {
@@ -355,15 +352,15 @@ private fun ImportCard(
                     )
                     TextButton(onClick = onClearFile, enabled = enabled) { Text("Change") }
                 }
-                PassphraseField(
-                    value = passphrase,
-                    onValueChange = onPassphraseChange,
+                SecretField(
+                    state = passphrase,
                     label = "Passphrase for this file",
+                    noun = "passphrase",
                     enabled = enabled,
                 )
                 Button(
                     onClick = onImport,
-                    enabled = enabled && passphrase.isNotEmpty(),
+                    enabled = enabled && passphrase.text.isNotEmpty(),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     if (working) {
@@ -403,51 +400,6 @@ private fun MoveInCard(enabled: Boolean, onImportCsv: () -> Unit) {
             }
         }
     }
-}
-
-/**
- * A masked field with a reveal toggle.
- *
- * `KeyboardType.Password` rather than plain Text: it tells the IME not to offer autocorrect or
- * store the value in its learned-words dictionary. That is advisory -- a third-party keyboard can
- * ignore it, which is exactly why the app PIN uses a hand-built pad instead -- but an export
- * passphrase is long and arbitrary, so a real keyboard is the only workable way to enter it.
- */
-@Composable
-private fun PassphraseField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    label: String,
-    enabled: Boolean,
-    supportingText: String? = null,
-) {
-    var revealed by remember { mutableStateOf(false) }
-
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label) },
-        enabled = enabled,
-        singleLine = true,
-        supportingText = supportingText?.let { { Text(it) } },
-        visualTransformation = if (revealed) {
-            VisualTransformation.None
-        } else {
-            PasswordVisualTransformation()
-        },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-        trailingIcon = {
-            IconButton(onClick = { revealed = !revealed }) {
-                Icon(
-                    painter = painterResource(
-                        if (revealed) R.drawable.ic_visibility_off else R.drawable.ic_visibility,
-                    ),
-                    contentDescription = if (revealed) "Hide passphrase" else "Show passphrase",
-                )
-            }
-        },
-        modifier = Modifier.fillMaxWidth(),
-    )
 }
 
 /**
@@ -524,12 +476,10 @@ private fun ReauthDialog(
 private fun ExportCardPreview() {
     VaultKeeperTheme {
         ExportCard(
-            passphrase = "correct horse battery",
-            confirmation = "correct horse battery",
+            passphrase = remember { TextFieldState("correct horse battery") },
+            confirmation = remember { TextFieldState("correct horse battery") },
             enabled = true,
             working = false,
-            onPassphraseChange = {},
-            onConfirmationChange = {},
             onExport = {},
         )
     }
@@ -541,11 +491,10 @@ private fun ImportCardPreview() {
     VaultKeeperTheme {
         ImportCard(
             selectedFile = "content://downloads/1",
-            passphrase = "",
+            passphrase = remember { TextFieldState() },
             enabled = true,
             working = false,
             onChooseFile = {},
-            onPassphraseChange = {},
             onClearFile = {},
             onImport = {},
         )

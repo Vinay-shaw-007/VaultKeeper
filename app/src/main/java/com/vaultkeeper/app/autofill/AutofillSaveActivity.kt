@@ -4,7 +4,6 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -27,6 +26,7 @@ import com.vaultkeeper.app.presentation.credential.form.CredentialFormScreen
 import com.vaultkeeper.app.presentation.lock.LockScreen
 import com.vaultkeeper.app.security.AutoLock
 import com.vaultkeeper.app.security.VaultSession
+import com.vaultkeeper.app.security.protectVaultWindow
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -59,11 +59,7 @@ class AutofillSaveActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // There is a password on this screen. See MainActivity.
-        window.setFlags(
-            WindowManager.LayoutParams.FLAG_SECURE,
-            WindowManager.LayoutParams.FLAG_SECURE,
-        )
+        protectVaultWindow()
 
         val form = viewModel.formFor(intent.getStringExtra(EXTRA_TOKEN))
         if (form == null) {

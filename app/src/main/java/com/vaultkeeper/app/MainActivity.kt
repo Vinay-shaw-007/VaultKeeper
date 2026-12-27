@@ -2,7 +2,6 @@ package com.vaultkeeper.app
 
 import android.app.AlertDialog
 import android.os.Bundle
-import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.WindowInsets
@@ -18,6 +17,7 @@ import com.vaultkeeper.app.security.PinManager
 import com.vaultkeeper.app.security.RootDetectionManager
 import com.vaultkeeper.app.security.RootStatus
 import com.vaultkeeper.app.security.VaultSession
+import com.vaultkeeper.app.security.protectVaultWindow
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -49,22 +49,8 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // LEARN: FLAG_SECURE, set before anything is drawn. It buys two things. The OS refuses to
-        // screenshot or screen-record the app, and -- the one that actually leaks today -- vault
-        // content stops being captured into the recents thumbnail, which is otherwise a picture of
-        // decrypted passwords sitting in system storage for anyone who picks up an unlocked phone.
-        // Every mainstream password manager sets it.
-        //
-        // Deliberately *not* gated on BuildConfig.DEBUG. Gating would mean the build under
-        // development behaves differently from the one users run, so anything the flag breaks --
-        // an OEM quirk, screen mirroring, Cast -- would surface only after release, which is the
-        // opposite of what a security flag should do. The cost is real and one-directional: store
-        // screenshots cannot be captured while this is set. The existing ones are in
-        // playstore/screenshots/; retaking them means temporarily removing this call.
-        window.setFlags(
-            WindowManager.LayoutParams.FLAG_SECURE,
-            WindowManager.LayoutParams.FLAG_SECURE,
-        )
+        // Before anything is drawn.
+        protectVaultWindow()
 
         if (rootDetectionManager.check() == RootStatus.ROOTED) {
             showCompromisedDeviceDialog()

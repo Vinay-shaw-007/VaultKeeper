@@ -6,7 +6,6 @@ import android.content.Intent
 import android.content.IntentSender
 import android.os.Build
 import android.os.Bundle
-import android.view.WindowManager
 import android.view.autofill.AutofillId
 import android.view.autofill.AutofillManager
 import androidx.activity.compose.setContent
@@ -26,6 +25,7 @@ import com.vaultkeeper.app.presentation.autofill.AutofillPickerScreen
 import com.vaultkeeper.app.presentation.lock.LockScreen
 import com.vaultkeeper.app.security.AutoLock
 import com.vaultkeeper.app.security.VaultSession
+import com.vaultkeeper.app.security.protectVaultWindow
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 import dagger.hilt.android.AndroidEntryPoint
 import java.util.UUID
@@ -61,12 +61,7 @@ class AutofillUnlockActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // The same reasoning as MainActivity: this draws a keypad and a list of accounts over
-        // another app's login form, and the recents thumbnail is the leak that actually happens.
-        window.setFlags(
-            WindowManager.LayoutParams.FLAG_SECURE,
-            WindowManager.LayoutParams.FLAG_SECURE,
-        )
+        protectVaultWindow()
 
         val form = intent.parsedForm()
         if (form == null) {

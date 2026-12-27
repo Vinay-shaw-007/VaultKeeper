@@ -189,12 +189,11 @@ private fun SectionTitle(text: String) {
 @Composable
 private fun SettingRow(title: String, detail: String, onClick: () -> Unit) {
     ListItem(
-        headlineContent = { Text(title) },
         supportingContent = { Text(detail) },
         // The list's own fill is a shade off the screen behind it, which reads as a stray band.
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier.clickable(role = Role.Button, onClick = onClick),
-    )
+    ) { Text(title) }
 }
 
 /** Tapping a choice makes it, because there is nothing here that could need a second thought. */

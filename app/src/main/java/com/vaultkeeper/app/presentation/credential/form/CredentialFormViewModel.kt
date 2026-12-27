@@ -51,8 +51,9 @@ data class CredentialFormState(
     val loading: Boolean = false,
     val editing: Boolean = false,
     /**
-     * Whether the stored values are in the fields yet. Only means something when editing: until
-     * then the fields are blank, and showing them would look like an entry that had lost its data.
+     * Whether what the form starts from is in the fields yet: the stored entry when editing, or the
+     * login that arrived from another app. Until then they are blank, and showing them would look
+     * like an entry that had lost its data. Means nothing for a new entry.
      */
     val stored: Boolean = false,
     /** The entry is here but its password could not be decrypted, so it has to be typed again. */
@@ -200,6 +201,7 @@ class CredentialFormViewModel @Inject constructor(
                 siteUrl = draft.siteUrl,
                 username = draft.username,
                 password = draft.password,
+                stored = true,
             )
         }
         _state.update { it.copy(loading = true) }
@@ -230,7 +232,7 @@ class CredentialFormViewModel @Inject constructor(
         it.copy(siteUrl = value, urlError = validateUrl(value))
     }
 
-    fun onGeneratePassword() = _state.update { it.copy(password = passwordGenerator.generate()) }
+    fun generatePassword(): String = passwordGenerator.generate()
 
     /**
      * Validates, then checks for an existing credential that looks like this one before writing.

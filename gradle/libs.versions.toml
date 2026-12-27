@@ -1,45 +1,41 @@
 [versions]
 # --- Toolchain ---------------------------------------------------------------
-agp = "9.4.0"
-kotlin = "2.4.10"
+agp = "9.5.3"
+# Not 2.5 yet. Hilt 2.61 reads Kotlin metadata up to 2.4 and fails in hiltJavaCompile on anything newer.
+kotlin = "2.4.21"
 # KSP 2.3.x is decoupled from the Kotlin version (KSP1 dropped) and supports AGP 9 built-in
 # Kotlin natively from 2.3.6 up, so no kotlin.sourceSets workaround is needed.
-ksp = "2.3.11"
+ksp = "2.3.16"
 
 # --- AndroidX / Compose ------------------------------------------------------
-activityCompose = "1.13.0"
-composeBom = "2026.08.00"
-coreKtx = "1.19.0"
-lifecycle = "2.11.0"
-navigationCompose = "2.10.0"
+activityCompose = "1.13.1"
+composeBom = "2026.12.00"
+coreKtx = "1.20.0"
+lifecycle = "2.11.1"
+navigationCompose = "2.10.2"
 
 # --- DI ----------------------------------------------------------------------
-# 2.59 is the first Hilt whose Gradle plugin supports AGP 9; 2.60.1 is current.
-hilt = "2.60.1"
+# 2.59 is the first Hilt whose Gradle plugin supports AGP 9.
+hilt = "2.61"
 hiltNavigationCompose = "1.4.0"
 
 # --- Persistence & crypto ----------------------------------------------------
-room = "2.8.4"
+room = "2.8.5"
 # Successor to the end-of-life net.zetetic:android-database-sqlcipher (4.5.4, 2022).
-sqlcipher = "4.18.0"
-# The one deliberate pre-release pin in this project. androidx.biometric's newest stable is
-# 1.1.0 (January 2021), which throws NoClassDefFoundError for android.security.identity.
-# IdentityCredential below API 30 -- i.e. at this project's own minSdk 29 floor -- and returns
-# wrong error codes on Android 15. 1.4.0-alpha07 (April 2026) is the maintained line. Only the
-# classic BiometricPrompt(FragmentActivity, Executor, callback) API is used, which has been
-# unchanged since 1.0, so the alpha supplies a fixed implementation without exposing this
-# codebase to alpha API churn. Re-evaluate when 1.4.0 goes stable.
-biometric = "1.4.0-alpha07"
+sqlcipher = "4.22.0"
+# Not older than 1.4.0. The stable before it, 1.1.0 from January 2021, throws NoClassDefFoundError
+# for android.security.identity.IdentityCredential below API 30, and minSdk here is 29.
+biometric = "1.4.0"
 
 # --- Async -------------------------------------------------------------------
 coroutines = "1.11.0"
 
 # --- Serialization -----------------------------------------------------------
 # Used by the encrypted export codec alone, to frame the export file. Checked against the resolved
-# graph before adding: androidx.navigation 2.10.0 declares serialization-core with a plain
-# `requires "1.7.3"` and no `strictly` anywhere, so this resolves as 1.7.3 -> 1.11.0 rather than
+# graph before adding: androidx.navigation 2.10 declares serialization-core with a plain
+# `requires "1.7.3"` and no `strictly` anywhere, so this resolves as 1.7.3 -> 1.13.0 rather than
 # conflicting. Verify with `gradlew app:dependencies` after any navigation bump.
-kotlinxSerialization = "1.11.0"
+kotlinxSerialization = "1.13.0"
 
 # --- Test --------------------------------------------------------------------
 junit = "4.13.2"

@@ -125,7 +125,6 @@ private fun AutofillSettingsContent(
     ) { innerPadding ->
         Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(innerPadding)) {
             ListItem(
-                headlineContent = { Text("Fill in other apps") },
                 supportingContent = {
                     Text(
                         if (enabled) {
@@ -141,7 +140,7 @@ private fun AutofillSettingsContent(
                 } else {
                     Modifier.clickable(role = Role.Button, onClick = onEnable)
                 },
-            )
+            ) { Text("Fill in other apps") }
 
             // Nothing about Chrome until the first switch is on, because on its own the second one
             // does nothing.
@@ -149,7 +148,6 @@ private fun AutofillSettingsContent(
 
             if (enabled) {
                 ListItem(
-                    headlineContent = { Text("Offer to save logins") },
                     supportingContent = {
                         Text("When you sign in somewhere with a login that isn't in your vault.")
                     },
@@ -161,7 +159,7 @@ private fun AutofillSettingsContent(
                         role = Role.Switch,
                         onValueChange = onOfferToSaveChange,
                     ),
-                )
+                ) { Text("Offer to save logins") }
             }
         }
     }
@@ -179,7 +177,6 @@ private fun ChromeRow(state: ChromeAutofillState, onOpenChrome: () -> Unit) {
                 "services and \"Autofill using another service\". Chrome will restart."
     }
     ListItem(
-        headlineContent = { Text("Fill in websites in Chrome") },
         supportingContent = { Text(explanation) },
         colors = transparent(),
         modifier = if (state == ChromeAutofillState.OFF) {
@@ -187,7 +184,7 @@ private fun ChromeRow(state: ChromeAutofillState, onOpenChrome: () -> Unit) {
         } else {
             Modifier
         },
-    )
+    ) { Text("Fill in websites in Chrome") }
 }
 
 /** The list's own fill is a shade off the screen behind it, which reads as a stray band. */
