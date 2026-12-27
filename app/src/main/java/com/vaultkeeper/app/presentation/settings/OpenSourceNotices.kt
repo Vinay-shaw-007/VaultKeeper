@@ -87,6 +87,14 @@ object OpenSourceNotices {
             licence = MIT,
             groups = listOf("com.nulab-inc"),
         ),
+        // The one thing here that is not open source. Listed anyway: the point is to say what is
+        // in the app.
+        OpenSourceNotice(
+            name = "Google Play in-app updates",
+            owner = "Google",
+            licence = "Google's Play Core and Android SDK terms (not open source)",
+            groups = listOf("com.google.android.play", "com.google.android.gms"),
+        ),
     )
 
     val texts: List<LicenceText> = listOf(

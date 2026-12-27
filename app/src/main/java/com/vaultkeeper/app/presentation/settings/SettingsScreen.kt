@@ -155,7 +155,7 @@ private fun SettingsContent(
                 onClick = onOpenPrivacyPolicy,
             )
             SettingRow(
-                title = "Open-source licences",
+                title = "Licences",
                 detail = "The libraries this app is built with",
                 onClick = onOpenLicences,
             )

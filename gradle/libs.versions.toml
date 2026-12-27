@@ -29,6 +29,11 @@ biometric = "1.4.0"
 # Judges how guessable a password is, from lists it carries with it. Used by one screen.
 zxcvbn = "1.9.0"
 
+# --- Updates -----------------------------------------------------------------
+# The newest there is, although it is from May 2023. Asks the Play Store app on the phone about a
+# newer version, so it needs no INTERNET permission. Not open source: see OpenSourceNotices.
+playAppUpdate = "2.1.0"
+
 # --- Async -------------------------------------------------------------------
 coroutines = "1.11.0"
 
@@ -75,6 +80,9 @@ androidx-room-compiler = { group = "androidx.room", name = "room-compiler", vers
 sqlcipher-android = { group = "net.zetetic", name = "sqlcipher-android", version.ref = "sqlcipher" }
 androidx-biometric = { group = "androidx.biometric", name = "biometric", version.ref = "biometric" }
 zxcvbn = { group = "com.nulab-inc", name = "zxcvbn", version.ref = "zxcvbn" }
+
+# Updates
+play-app-update = { group = "com.google.android.play", name = "app-update", version.ref = "playAppUpdate" }
 
 # Async
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }

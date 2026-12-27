@@ -16,7 +16,8 @@ android.permission.USE_FINGERPRINT
 com.vinayshaw.vaultkeeper.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
 ```
 
-There is nothing there that can reach a network.
+There is nothing there that can reach a network. When the app looks for a newer version of itself, it
+asks the Play Store app on the phone, and that is the one that goes online.
 
 ## Status
 
@@ -26,7 +27,7 @@ testers in India. R8 is enabled and verified end to end on hardware, and the
 [privacy policy](https://vinay-shaw-007.github.io/vaultkeeper-privacy/) is
 published. The copy in `privacy/` is ahead of it and describes the next release.
 
-Production access has been applied for. The code on `dev` is version `2 (1.1)`, which
+Google has not granted production access yet, so the closed test goes on. The code on `dev` is version `2 (1.1)`, which
 has not been uploaded. `main` is what is in production.
 
 ## What it does
@@ -50,6 +51,8 @@ has not been uploaded. `main` is what is in production.
   once, or after 1, 5 or 15 minutes. The PIN can be changed in Settings. Five wrong PINs start a wait that grows from 30 seconds to an hour, and restarting
   the app or the phone does not shorten it
 - A five-page first-run introduction
+- A question from Google Play when there is a newer version, at most once a week. It downloads in the
+  background and is installed when you say so
 - An autofill service that fills logins in other apps, behind the same lock. You pick the
   login inside VaultKeeper, so the other app only ever learns the one you chose. It can remember
   that choice and suggest the same login there next time

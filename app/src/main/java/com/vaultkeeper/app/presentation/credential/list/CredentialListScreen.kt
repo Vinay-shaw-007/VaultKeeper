@@ -76,6 +76,7 @@ import com.vaultkeeper.app.domain.model.CredentialGroup
 import com.vaultkeeper.app.domain.model.CredentialSummary
 import com.vaultkeeper.app.presentation.components.LoadingCards
 import com.vaultkeeper.app.presentation.components.StayAtTop
+import com.vaultkeeper.app.presentation.update.UpdatePrompt
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
@@ -362,6 +363,9 @@ fun CredentialListScreen(
         },
     ) { innerPadding ->
         Column(modifier = Modifier.padding(top = innerPadding.calculateTopPadding())) {
+            // Not over a search, for the same reason as the backup reminder further down.
+            if (!searching) UpdatePrompt(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+
             // Only once the vault actually holds a group: a chip row reading "All" and nothing else
             // is a control that cannot do anything, taking height from the list to say so.
             if (loaded && groups.isNotEmpty()) {

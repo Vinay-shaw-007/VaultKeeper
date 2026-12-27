@@ -169,6 +169,7 @@ dependencies {
     implementation(libs.sqlcipher.android)
     implementation(libs.androidx.biometric)
     implementation(libs.zxcvbn)
+    implementation(libs.play.app.update)
 
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)

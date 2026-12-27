@@ -48,7 +48,7 @@ fun LicencesScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         modifier = modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
-                title = { Text("Open-source licences") },
+                title = { Text("Licences") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(

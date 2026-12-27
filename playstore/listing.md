@@ -32,7 +32,7 @@ This is the line that appears under the icon in search results and it is doing t
 heaviest lifting in the listing. It leads with the permission claim because that is
 the one thing here no cloud competitor can copy.
 
-## Full description — 3,906 characters
+## Full description — 3,988 characters
 
 ```
 VaultKeeper keeps your passwords on your phone and nowhere else.
@@ -99,7 +99,7 @@ Worth knowing before you install:
 • No password recovery. If you forget your PIN, your fingerprint can set a new one. With neither, the vault cannot be opened. That is what makes it secure.
 
 
-No ads. No analytics. No trackers. No data collection of any kind.
+No ads. No analytics. No trackers. The app asks the Play Store on your phone whether there is an update, and nothing from your vault goes with that.
 ```
 
 ---
@@ -115,6 +115,11 @@ will conclude the app is broken, when it is one setting inside Chrome that is of
 default. Saying so in the listing costs a few installs and prevents the one-star
 review that says "autofill doesn't work". It also sets the expectation that no-sync
 is a design choice rather than an unfinished feature.
+
+**The last line used to say "No data collection of any kind".** Since 1.1 the app contains Google's
+in-app updates library, and Google says it collects device details and the app's version when that is
+used. The Data safety form has to be answered with that in mind, and this line must not claim more than
+the form does.
 
 **This copy describes the next release, not the one that is live.** Release `1 (1.0)`
 has no Settings screen, does not lock itself, cannot save a login from another app or

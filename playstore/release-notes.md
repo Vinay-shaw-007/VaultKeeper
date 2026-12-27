@@ -16,4 +16,5 @@ language. Newlines are kept, so the breaks below are meant.
 • Change your PIN in Settings
 • Opens and searches much faster
 • Fixed: Undo now brings a deleted login back
+• Tells you when there's a new version
 ```

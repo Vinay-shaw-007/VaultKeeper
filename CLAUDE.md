@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-VaultKeeper is a password manager past the end of **Phase 4 (credential CRUD)** — the last planned phase — plus a hardening pass and these post-phase features: **encrypted export/import**, **credential grouping**, **duplicate detection**, a **first-run onboarding flow**, an **autofill service** that fills and saves, **importing another password manager's CSV file**, **notes and one-time codes**, a **password check** and **backup reminders**. The app is feature-complete end to end: a five-page intro on a fresh install, then unlock, then add / view / edit / delete credentials with live search, four sort orders, user-created groups managed on their own screen and shown as filter chips and sectioned headers, a duplicate check on save, secure clipboard handling, and an encrypted backup the user can carry to a new device. Once enabled in Android settings, it also fills logins in other apps, offers to save new ones, and remembers which login belongs where, behind the same lock. A Settings screen changes the PIN and the lock time, and links the privacy policy and the licences. The code on `dev` is version `2 (1.1)` and has not been uploaded.
+VaultKeeper is a password manager past the end of **Phase 4 (credential CRUD)** — the last planned phase — plus a hardening pass and these post-phase features: **encrypted export/import**, **credential grouping**, **duplicate detection**, a **first-run onboarding flow**, an **autofill service** that fills and saves, **importing another password manager's CSV file**, **notes and one-time codes**, a **password check**, **backup reminders** and a **question about updates**. The app is feature-complete end to end: a five-page intro on a fresh install, then unlock, then add / view / edit / delete credentials with live search, four sort orders, user-created groups managed on their own screen and shown as filter chips and sectioned headers, a duplicate check on save, secure clipboard handling, and an encrypted backup the user can carry to a new device. Once enabled in Android settings, it also fills logins in other apps, offers to save new ones, and remembers which login belongs where, behind the same lock. A Settings screen changes the PIN and the lock time, and links the privacy policy and the licences. The code on `dev` is version `2 (1.1)` and has not been uploaded.
 
 What is real: the package layout and Hilt graph; the Room entity/DAO/database opened through SQLCipher with a Keystore-wrapped passphrase; AES-256-GCM encryption of each password, note and one-time code key on top of that; root detection gating `MainActivity`; the app lock (PBKDF2 PIN, `BIOMETRIC_STRONG` prompt, persisted, growing lockout); and the full credential UI backed by a reactive `combine()` pipeline.
 
@@ -215,12 +215,14 @@ security/     KeyProvider, KeystoreManager, EncryptedPayload, VaultPassphrasePro
               BiometricHelper, PasswordGenerator, GeneratorSettings, ZxcvbnPasswordStrength,
               SharedPreferencesBackupLog, VaultWindow, SecureClipboard, ClipboardWipeJobService,
               export/ (AesGcmVaultExportCodec, ExportDocument, ContentResolverDocumentStore)
+update/       AppUpdates, PlayAppUpdates, SharedPreferencesUpdateLog (all that touches Google's library)
 autofill/     VaultAutofillService, AutofillUnlockActivity, AutofillSaveActivity, PendingLogins,
               AutofillStructureParser, AutofillResponseBuilder, AutofillPresentations,
               AutofillSetup, AutofillSettings, ChromeAutofill, AppLabels,
               SignatureBrowserVerifier, InstalledAppSigners
               (the third entry point, alongside MainActivity and the Application)
-di/           SecurityModule, DatabaseModule, DataModule, DomainModule (Hilt, SingletonComponent)
+di/           SecurityModule, DatabaseModule, DataModule, DomainModule, UpdateModule
+              (Hilt, SingletonComponent)
 ```
 
 The DI split is deliberate: `SecurityModule` owns the Keystore primitives, `DatabaseModule` owns Room and
@@ -720,6 +722,35 @@ none; the name and group the user chose stay. What is easy to break:
   it is saved, so somebody who goes to look something up must be able to come back. It locks like
   everything else, and the login is still there after unlocking.
 - **It has no Generate button.** The password is one the other side already knows.
+
+## Updates
+
+The app asks Google Play whether there is a newer version, when the list is on screen after an unlock.
+`domain/update/` holds the rule about how often, `update/` everything that touches Google's library, and
+`presentation/update/` the ViewModel and the card.
+
+- **The app still cannot go online.** The library binds to the Play Store app on the phone, which does the
+  looking up and the downloading. It adds no permission; check the merged release manifest after
+  changing its version. It needs no `<queries>` entry either, because Android always lets an app see the
+  one that installed it.
+- **"No data collected" is no longer ours to say.** Google writes that device details, the app's version and
+  its installed parts are collected when this library is used, and that declaring it is up to the developer.
+  The policy and the listing say what happens. They must not say more than the Data safety form does.
+- **It is the only thing in the app that is not open source.** To take it out, delete `update/` and
+  `UpdateModule`, and what uses them.
+- **Google's question at most once a week, whatever the answer was**, and only on the list: never over the
+  lock screen, a form or an autofill request. Written down when it is shown, because the vault can lock
+  behind it and take the answer along.
+- **The flexible kind only.** The immediate kind covers the screen until the update is done, and somebody who
+  needs a password now cannot wait for that.
+- **A finished download waits for a tap on Restart.** Android has to close the app to replace it.
+- **Every failure is silence.** Debug builds, sideloaded builds and phones without the Play Store all answer
+  with an error.
+- **Only a version that has this can offer the next one.** So nobody on 1.0 is told about 1.1, and the first
+  real question comes with version 3. Until two versions with it are on Google Play it can only be tried
+  against `FakeAppUpdateManager`, which `PlayAppUpdatesTest` does, or through internal app sharing.
+- Checked on an emulator on 2026-12-28: the minified release reaches the real Play Store app and gets its
+  answer, which was that there is nothing newer. Google's own question has not been seen yet.
 
 ## Conventions
 
