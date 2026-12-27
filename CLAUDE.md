@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-VaultKeeper is a password manager past the end of **Phase 4 (credential CRUD)** — the last planned phase — plus a hardening pass and these post-phase features: **encrypted export/import**, **credential grouping**, **duplicate detection**, a **first-run onboarding flow**, an **autofill service** that fills and saves, **importing another password manager's CSV file**, **notes and one-time codes**, a **password check**, **backup reminders** and a **question about updates**. The app is feature-complete end to end: a five-page intro on a fresh install, then unlock, then add / view / edit / delete credentials with live search, four sort orders, user-created groups managed on their own screen and shown as filter chips and sectioned headers, a duplicate check on save, secure clipboard handling, and an encrypted backup the user can carry to a new device. Once enabled in Android settings, it also fills logins in other apps, offers to save new ones, and remembers which login belongs where, behind the same lock. A Settings screen changes the PIN and the lock time, and links the privacy policy and the licences. The code on `dev` is version `2 (1.1)` and has not been uploaded.
+VaultKeeper is a password manager past the end of **Phase 4 (credential CRUD)** — the last planned phase — plus a hardening pass and these post-phase features: **encrypted export/import**, **credential grouping**, **duplicate detection**, a **first-run onboarding flow**, an **autofill service** that fills and saves, **importing another password manager's CSV file**, **notes and one-time codes**, a **password check**, **backup reminders** and a **question about updates**. The app is feature-complete end to end: a five-page intro on a fresh install, then unlock, then add / view / edit / delete credentials with live search, four sort orders, user-created groups managed on their own screen and shown as filter chips and sectioned headers, a duplicate check on save, secure clipboard handling, and an encrypted backup the user can carry to a new device. Once enabled in Android settings, it also fills logins in other apps, offers to save new ones, and remembers which login belongs where, behind the same lock. A Settings screen changes the PIN and the lock time, and links the privacy policy and the licences. The code on `dev` is version `2 (1.1)`, which was sent to Google for review on 2026-12-28.
 
 What is real: the package layout and Hilt graph; the Room entity/DAO/database opened through SQLCipher with a Keystore-wrapped passphrase; AES-256-GCM encryption of each password, note and one-time code key on top of that; root detection gating `MainActivity`; the app lock (PBKDF2 PIN, `BIOMETRIC_STRONG` prompt, persisted, growing lockout); and the full credential UI backed by a reactive `combine()` pipeline.
 
@@ -32,6 +32,8 @@ feature graphic; `app-release.aab` is **uploaded to `Closed testing – Alpha`**
 with `vinayshaw.personal@gmail.com` as the feedback channel; and **14 changes were
 submitted for review on 2026-09-03**.
 
+**Version `2 (1.1)` is in review since 2026-12-28**, with the new store description and a new Data safety form. Managed publishing is off, so it reaches the testers by itself once Google approves it. Ask the Console whether it has.
+
 **Production access is not granted yet** (as of 2026-12-27). The closed test goes on with version `2 (1.1)` for at least fourteen more days before applying again. Google also looks at whether testers use the app and whether their feedback leads to updates. Until the app is in production, `main` does not move; see the branch rule below.
 
 Before that, the step was: recruit the last two testers — 10 of the required 12 had opted in as of 2026-09-05.
@@ -49,8 +51,7 @@ Eight things learned walking it that contradict the obvious assumption:
 - **Account verification gates app *creation***, not merely publishing.
 - **The review estimate and the reality were far apart, in the useful direction.** Play's confirmation dialog says *"Reviews are typically completed within 7 days, but may take longer"* — this first closed-track release cleared in about an hour on 2026-09-03. Promise testers days, not hours: one data point is not a pattern. Separately, before a submission reaches Google at all, Play runs **quick checks** for up to ~15 minutes and refuses to send it if one fails.
 - **`versionCode 1` is spent.** Play accepted it on 2026-09-03 and refuses a repeat even
-  for a discarded release. The build file says 2 since 2026-12-27, and that number is spent too once
-  a bundle carrying it is uploaded.
+  for a discarded release. **2 is spent as well**, since 2026-12-28, so the next bundle needs 3.
 - **Play App Signing needed no enrolment decision.** Play enrols new apps automatically;
   the release form read *"Releases are signed by Google Play"* before anything was
   uploaded. The upload key certificate registered itself on the first upload — its
@@ -110,8 +111,8 @@ What is still open:
 - **Play will keep warning about missing native debug symbols, and nothing here can stop it.** This file used to recommend `ndk { debugSymbolLevel = "FULL" }` for the next release. That does nothing: the `.so` files inside SQLCipher's AAR arrive already stripped, and Zetetic publishes no symbol files. The warning is advisory and did not block version 1.
 - **The upload key is registered with Play and is still a single copy on one machine.** It lives at `C:/Users/abhis/keys/vaultkeeper-upload.jks` (alias `upload`, RSA 4096, valid to January 2054), its four properties are in `~/.gradle/gradle.properties` — outside the repo, as the signing note under Build configuration explains — and its fingerprints are confirmed to match what Play now expects (SHA-256 `68:9A:CF:…:53:90`). Back it up off this machine: it signs every future upload, and while a reset is possible it is a support round-trip.
 - **R8 is on and verified end to end on hardware.** `optimization { enable = true }`; see the two R8 notes under Build configuration. Nothing here is outstanding.
-- **The released build shows no privacy policy and no licences.** Google Play requires every app to show its privacy policy inside the app as well as in the store, and SQLCipher's and Apache's licences require their texts to be passed on. Both are on `dev`, under Settings, and reach users with `versionCode 2`.
-- **`privacy/index.html` and `playstore/listing.md` describe the next release** as of 2026-12-27, not the live one. Publish both when it goes out, and set the policy's date to that day. The exception is the listing's old "sort by when entries were created", which no version has ever done.
+- **The released build shows no privacy policy and no licences.** Google Play requires every app to show its privacy policy inside the app as well as in the store, and SQLCipher's and Apache's licences require their texts to be passed on. Both are in version 2, under Settings, and reach the testers when Google approves it.
+- **`privacy/index.html` and `playstore/listing.md` describe version 2.** The policy is live since 2026-12-28 and the description is in review with the release. Publish a changed policy *before* sending a release for review: Google can compare it with the Data safety form, and the old one said that nothing is collected.
 - **A 6-digit PIN is now the minimum, and raising it needed two constants rather than one.** `MIN_PIN_LENGTH` is 6 and governs creation; `MIN_UNLOCK_PIN_LENGTH` stays 4 and governs what the unlock keypad will submit. The vault stores no record of how long the existing PIN is, only a blob it unwraps, so gating the unlock path on the new policy would permanently lock out a vault created under the old one. The dots follow the *policy* (six placeholders), the confirm button follows the *floor* — that split was got wrong once and reported from the device, so do not "simplify" the two constants into one. The wait after wrong PINs now grows; see "Five wrong PINs start a wait" under App lock.
 - **Lint has no code findings.** As of 2026-12-27 it reports `NewerVersionAvailable` twice, both for Kotlin 2.5, which has to wait for Hilt; see Build configuration. `AutoboxingStateCreation` was fixed with `mutableLongStateOf`, and `DataExtractionRules` is suppressed on the manifest `<application>` with the reasoning inline.
 - **Nothing outstanding in the group feature.** The two behaviours that had never been driven on a device — duplicate-name rejection on create and rename, and delete-keeps-credentials seen on screen rather than only in the migration test — were confirmed on hardware on 2026-09-01; see "Verified on hardware" under Credential UI.
@@ -742,7 +743,10 @@ The app asks Google Play whether there is a newer version, when the list is on s
   one that installed it.
 - **"No data collected" is no longer ours to say.** Google writes that device details, the app's version and
   its installed parts are collected when this library is used, and that declaring it is up to the developer.
-  The policy and the listing say what happens. They must not say more than the Data safety form does.
+  The Data safety form says so since 2026-12-28: *Other app performance data*, collected and not shared,
+  encrypted, not ephemeral, required, for app functionality. Google names no data type for this library, so
+  that one is a best fit; sharing, encryption and retention are what its in-app updates guide states. The policy
+  and the listing must not claim more than the form does.
 - **It is the only thing in the app that is not open source.** To take it out, delete `update/` and
   `UpdateModule`, and what uses them.
 - **Google's question at most once a week, whatever the answer was**, and only on the list: never over the

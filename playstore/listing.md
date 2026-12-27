@@ -118,16 +118,15 @@ is a design choice rather than an unfinished feature.
 
 **The last line used to say "No data collection of any kind".** Since 1.1 the app contains Google's
 in-app updates library, and Google says it collects device details and the app's version when that is
-used. The Data safety form has to be answered with that in mind, and this line must not claim more than
-the form does.
+used. The Data safety form says so since 2026-12-28, and this line must not claim more than the form does.
 
-**This copy describes the next release, not the one that is live.** Release `1 (1.0)`
+**This copy describes version 2 and was sent for review with it on 2026-12-28.** Release `1 (1.0)`
 has no Settings screen, does not lock itself, cannot save a login from another app or
 import a CSV file, and offers logins in the autofill dropdown instead of inside
 VaultKeeper. It has no notes, one-time codes, password check or backup reminder either.
-Paste this when `versionCode 2` goes out. One
-line should not wait: the live listing says entries can be sorted by when they were
-created, and no version of the app has done that.
+The older
+description also said that entries can be sorted by when they were created, which no version of the app
+has done.
 
 **The long lines in the full description are deliberate — do not re-wrap them.** Play
 preserves newlines in the description exactly as entered and reflows nothing, so every

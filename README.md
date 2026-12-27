@@ -28,10 +28,10 @@ Live on Google Play closed testing as `com.vinayshaw.vaultkeeper`. Release
 `1 (1.0)` cleared review on 3 September 2026 and is installable by invited
 testers in India. R8 is enabled and verified end to end on hardware, and the
 [privacy policy](https://vinay-shaw-007.github.io/vaultkeeper-privacy/) is
-published. The copy in `privacy/` is ahead of it and describes the next release.
+published. It already describes version `2 (1.1)`.
 
 Google has not granted production access yet, so the closed test goes on. The code on `dev` is version `2 (1.1)`, which
-has not been uploaded. `main` is what is in production.
+is in review since 28 December 2026. `main` is what is in production.
 
 ## What it does
 
