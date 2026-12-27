@@ -4,6 +4,7 @@ import android.security.keystore.KeyPermanentlyInvalidatedException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import java.security.GeneralSecurityException
+import java.security.ProviderException
 import java.security.SecureRandom
 import java.security.spec.MGF1ParameterSpec
 import java.util.Base64
@@ -64,9 +65,10 @@ class VaultPassphraseProvider(
      * Creates the vault: a fresh random passphrase, wrapped by [pin] and, where the hardware
      * allows, by the auth-bound key as well.
      *
-     * @return the passphrase, so the caller can open the session immediately.
+     * @return the passphrase, so the caller can open the session immediately, or null if it could
+     *   not be stored. A vault whose key is written nowhere would be empty for good at next launch.
      */
-    suspend fun createVault(pin: String): ByteArray = withContext(dispatcher) {
+    suspend fun createVault(pin: String): ByteArray? = withContext(dispatcher) {
         // A new vault means a new passphrase, so any database still on disk was encrypted with a
         // passphrase nobody holds any more. Leaving it would make SQLCipher reject the file on
         // every launch -- a permanent crash loop instead of a one-time reset.
@@ -75,14 +77,41 @@ class VaultPassphraseProvider(
         // SecureRandom, not Random: this is the single secret protecting the whole vault, and a
         // predictable PRNG would make the database openable without the device.
         val passphrase = ByteArray(PASSPHRASE_SIZE_BYTES).also { SecureRandom().nextBytes(it) }
-        val salt = ByteArray(SALT_SIZE_BYTES).also { SecureRandom().nextBytes(it) }
-
-        store.writePinSalt(salt.toBase64())
-        store.writePinWrappedPassphrase(wrapWithPin(passphrase, pin, salt))
+        val salt = newSalt()
+        val stored = store.writePinWrapping(wrapWithPin(passphrase, pin, salt), salt.toBase64())
+        if (!stored) return@withContext null
 
         enrolBiometric(passphrase)
         passphrase
     }
+
+    // LEARN: Changing the PIN changes one of the two wrappings and nothing else. The passphrase
+    // underneath stays the same, so not a byte of the database is rewritten, and the fingerprint
+    // copy, which never knew the PIN, goes on working. That is what envelope encryption is for.
+    //
+    // It is also the one operation that overwrites the only PIN copy of the key. If the new copy
+    // were bad, nobody would find out until the next launch, when no PIN opens the vault and
+    // nothing can be done about it. So the new copy is opened first, the way an unlock would open
+    // it, and only a copy that gives back the same passphrase is allowed to replace the old one.
+    /**
+     * Wraps [passphrase] under [newPin] in place of the current PIN.
+     *
+     * @return false if that did not work, in which case the current PIN still opens the vault.
+     */
+    suspend fun changePin(passphrase: ByteArray, newPin: String): Boolean =
+        withContext(dispatcher) {
+            try {
+                val salt = newSalt()
+                val record = wrapWithPin(passphrase, newPin, salt)
+                opens(record, newPin, salt, passphrase) &&
+                    store.writePinWrapping(record, salt.toBase64())
+            } catch (_: GeneralSecurityException) {
+                false
+            } catch (_: ProviderException) {
+                // What the Keystore throws when the fault is in the phone and not in the request.
+                false
+            }
+        }
 
     /**
      * Attempts a PIN unlock.
@@ -96,11 +125,7 @@ class VaultPassphraseProvider(
         val salt = store.readPinSalt()?.fromBase64() ?: return@withContext null
 
         try {
-            // Outer layer first: device-bound, no user authentication involved.
-            val inner = keystoreManager.decrypt(EncryptedPayload.fromBase64String(record))
-            // Inner layer: only the right PIN derives a key whose GCM tag check passes.
-            val payload = EncryptedPayload.fromBase64String(String(inner))
-            decryptWithPin(payload, pin, salt)
+            unwrapWithPin(record, pin, salt)
         } catch (_: GeneralSecurityException) {
             null
         } catch (_: IllegalArgumentException) {
@@ -199,13 +224,26 @@ class VaultPassphraseProvider(
         return keystoreManager.encrypt(inner.toBase64String().toByteArray()).toBase64String()
     }
 
-    private fun decryptWithPin(payload: EncryptedPayload, pin: String, salt: ByteArray): ByteArray {
+    private fun unwrapWithPin(record: String, pin: String, salt: ByteArray): ByteArray {
+        // Outer layer first: device-bound, no user authentication involved.
+        val inner = keystoreManager.decrypt(EncryptedPayload.fromBase64String(record))
+        // Inner layer: only the right PIN derives a key whose GCM tag check passes.
+        val payload = EncryptedPayload.fromBase64String(String(inner))
         val pinKey = derivePinKey(pin, salt)
         val cipher = Cipher.getInstance(AES_TRANSFORMATION).apply {
             init(Cipher.DECRYPT_MODE, pinKey, javax.crypto.spec.GCMParameterSpec(TAG_BITS, payload.iv))
         }
         return cipher.doFinal(payload.ciphertext)
     }
+
+    /** Whether [record] really gives back [passphrase]. */
+    private fun opens(record: String, pin: String, salt: ByteArray, passphrase: ByteArray): Boolean {
+        val unwrapped = unwrapWithPin(record, pin, salt)
+        return unwrapped.contentEquals(passphrase).also { unwrapped.fill(0) }
+    }
+
+    private fun newSalt(): ByteArray =
+        ByteArray(SALT_SIZE_BYTES).also { SecureRandom().nextBytes(it) }
 
     /**
      * PBKDF2 turns the PIN into an AES key.

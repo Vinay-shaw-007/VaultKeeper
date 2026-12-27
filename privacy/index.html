@@ -48,7 +48,7 @@
 <div class="wrap">
 
 <h1>Privacy Policy for VaultKeeper</h1>
-<p class="meta">Effective 1 September 2026 · Last updated 3 September 2026</p>
+<p class="meta">Effective 1 September 2026 · Last updated 27 December 2026</p>
 
 <div class="lede">
   <p><strong>VaultKeeper collects no data whatsoever.</strong> There is no account to create, no
@@ -116,11 +116,15 @@ passphrase, the file cannot be recovered</strong> — there is no backdoor and n
 and the developer cannot help.</p>
 
 <h2>Clipboard</h2>
-<p>When you copy a username or password, it is placed on your device's system clipboard, and the app
-clears it automatically about 30 seconds later. While an item is on the clipboard, other apps may be
-able to read it — that is how Android's clipboard works and is not specific to this app. On Android
-13 and later the app marks copied passwords as sensitive so they are hidden from the system's
-clipboard preview.</p>
+<p>When you copy a username or password, it is placed on your device's system clipboard. While an item
+is on the clipboard, other apps may be able to read it — that is how Android's clipboard works and is
+not specific to this app. On Android 13 and later the app marks copied passwords as sensitive so they
+are hidden from the system's clipboard preview.</p>
+<p>The app clears a copied <strong>password</strong> automatically about 30 seconds later. If Android
+has stopped the app by then, it can take up to about a minute. If you are using another app at that
+moment, whatever is on the clipboard is cleared, including something you have copied since, because
+Android does not let VaultKeeper look at it first. A copied <strong>username</strong> is not
+cleared.</p>
 
 <h2>Autofill</h2>
 <p>VaultKeeper can optionally be set as your autofill service, in Android's own settings under
@@ -128,18 +132,24 @@ Passwords, passkeys and accounts. It is switched off until you choose it there, 
 way to enable itself.</p>
 <p>While it is enabled, tapping a login field in another app causes Android to send VaultKeeper a
 description of that form: the other app's package name, the kinds of fields it contains, and the web
-address the app reports if it is a browser. VaultKeeper uses that description at that moment, in
-memory, for a single purpose — finding entries in your vault that match it. <strong>It is never
-stored, never written to a log and never transmitted</strong>; the app still holds no internet
+address the app reports if it is a browser. If the app is one of the well-known browsers, VaultKeeper
+also asks Android whether it is signed with that browser's real certificate. VaultKeeper uses this at
+that moment, in memory, to find entries in your vault that match and to show you where a login is
+about to go. <strong>It is never stored, never written to a log and never transmitted</strong>; the app still holds no internet
 permission. Android does not hand the app what you have typed, the contents of the rest of the form,
 or anything else on your screen.</p>
-<p>Your vault must be unlocked before any entry can be offered, and <strong>nothing is ever filled
-without you tapping the entry you want</strong>. The app also refuses to fill its own screens.</p>
+<p>Your vault must be unlocked before any entry is shown, you choose the entry inside VaultKeeper, and
+<strong>nothing is ever filled without you tapping the entry you want</strong>. The other app
+receives that one username and password and learns nothing about the rest of your vault. The app also
+refuses to fill its own screens.</p>
 
 <h2>Third-party services</h2>
 <p>None. VaultKeeper includes no analytics, advertising, attribution or crash-reporting service. The
 open-source libraries it is built with — AndroidX and Jetpack Compose, Room, SQLCipher, Hilt and the
-Kotlin standard libraries — run entirely on your device and send nothing anywhere.</p>
+Kotlin standard libraries — run entirely on your device and send nothing anywhere. They are listed
+with their licences in the app, under Settings.</p>
+<p>Settings also links to this page. Tapping the link opens it in your browser, and it is the browser
+that connects to the internet, not VaultKeeper.</p>
 
 <h2>Children</h2>
 <p>VaultKeeper is not directed at children under 13. It collects no data from anyone, children

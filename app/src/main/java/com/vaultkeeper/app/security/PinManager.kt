@@ -71,15 +71,40 @@ class PinManager(
     /**
      * Creates the vault behind [raw] and opens the session.
      *
-     * @return false, having created nothing, if [raw] is shorter than [MIN_PIN_LENGTH].
+     * @return false, having created nothing, if [raw] is shorter than [MIN_PIN_LENGTH] or the
+     *   phone could not store the new key.
      */
     suspend fun setPin(raw: String): Boolean {
         if (raw.length < MIN_PIN_LENGTH) return false
 
-        val passphrase = passphraseProvider.createVault(raw)
+        val passphrase = passphraseProvider.createVault(raw) ?: return false
         forgetFailures()
         openSession(passphrase)
         return true
+    }
+
+    /**
+     * Makes [raw] the PIN of the vault that is open now.
+     *
+     * It does not ask who is there. That is for the caller to do first, through [verifyPin] or a
+     * fingerprint, because an open vault only proves that its owner was here a while ago.
+     *
+     * @return false if [raw] is too short, the vault is locked, or the change could not be stored.
+     *   The old PIN then still works.
+     */
+    suspend fun changePin(raw: String): Boolean {
+        if (raw.length < MIN_PIN_LENGTH) return false
+
+        // Not while a PIN is being checked: the check reads the record and the salt one after the
+        // other, and would take a mix of old and new for a wrong PIN.
+        return checking.withLock {
+            val passphrase = session.copyPassphrase() ?: return@withLock false
+            try {
+                passphraseProvider.changePin(passphrase, raw)
+            } finally {
+                passphrase.fill(0)
+            }
+        }
     }
 
     /**
@@ -244,5 +269,11 @@ class PinManager(
          * had not taken.
          */
         const val MIN_UNLOCK_PIN_LENGTH: Int = 4
+
+        /**
+         * Where every keypad stops taking digits. One number for all of them, because a PIN made on
+         * a keypad that allowed more than the lock screen does could never be typed again.
+         */
+        const val MAX_PIN_LENGTH: Int = 12
     }
 }

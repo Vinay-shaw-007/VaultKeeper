@@ -22,8 +22,11 @@ class AutoLockTest {
         session = session,
         scope = backgroundScope,
         elapsedMillis = { now },
-        timeoutMillis = TIMEOUT,
+        timeoutMillis = { timeout },
     )
+
+    /** What the user has chosen in Settings. */
+    private var timeout = TIMEOUT
 
     private fun TestScope.pass(millis: Long) {
         now += millis
@@ -35,7 +38,7 @@ class AutoLockTest {
     fun `the vault locks after a minute off screen`() = runTest {
         val autoLock = autoLock()
         autoLock.onActivityStarted()
-        autoLock.onActivityStopped()
+        autoLock.onActivityStopped(restarting = false)
 
         pass(TIMEOUT - 1)
         assertTrue(session.isUnlocked)
@@ -58,14 +61,14 @@ class AutoLockTest {
     fun `coming back in time starts the minute over`() = runTest {
         val autoLock = autoLock()
         autoLock.onActivityStarted()
-        autoLock.onActivityStopped()
+        autoLock.onActivityStopped(restarting = false)
         pass(TIMEOUT - 1)
 
         autoLock.onActivityStarted()
         pass(TIMEOUT)
         assertTrue(session.isUnlocked)
 
-        autoLock.onActivityStopped()
+        autoLock.onActivityStopped(restarting = false)
         pass(TIMEOUT - 1)
         assertTrue(session.isUnlocked)
     }
@@ -76,7 +79,7 @@ class AutoLockTest {
         // The order Android uses: the new activity starts before the old one stops.
         autoLock.onActivityStarted()
         autoLock.onActivityStarted()
-        autoLock.onActivityStopped()
+        autoLock.onActivityStopped(restarting = false)
 
         pass(TIMEOUT * 2)
 
@@ -87,7 +90,7 @@ class AutoLockTest {
     fun `a frozen process is locked before it shows anything`() = runTest {
         val autoLock = autoLock()
         autoLock.onActivityStarted()
-        autoLock.onActivityStopped()
+        autoLock.onActivityStopped(restarting = false)
 
         // The clock moves and no timer runs, which is what being frozen looks like from inside.
         now += TIMEOUT
@@ -102,7 +105,7 @@ class AutoLockTest {
     fun `a frozen process is locked before it answers autofill`() = runTest {
         val autoLock = autoLock()
         autoLock.onActivityStarted()
-        autoLock.onActivityStopped()
+        autoLock.onActivityStopped(restarting = false)
 
         now += TIMEOUT - 1
         autoLock.lockIfExpired()
@@ -110,6 +113,59 @@ class AutoLockTest {
 
         now += 1
         autoLock.lockIfExpired()
+        assertFalse(session.isUnlocked)
+    }
+
+    @Test
+    fun `locking immediately means as soon as the app is out of sight`() = runTest {
+        timeout = LockTimeout.IMMEDIATELY.millis
+        val autoLock = autoLock()
+        autoLock.onActivityStarted()
+        assertTrue(session.isUnlocked)
+
+        autoLock.onActivityStopped(restarting = false)
+        runCurrent()
+
+        assertFalse(session.isUnlocked)
+    }
+
+    @Test
+    fun `turning the phone is not leaving, even when locking immediately`() = runTest {
+        timeout = LockTimeout.IMMEDIATELY.millis
+        val autoLock = autoLock()
+        autoLock.onActivityStarted()
+
+        autoLock.onActivityStopped(restarting = true)
+        pass(300)
+        autoLock.onActivityStarted()
+        pass(TIMEOUT)
+
+        assertTrue(session.isUnlocked)
+    }
+
+    @Test
+    fun `an activity that never comes back from a restart still locks`() = runTest {
+        timeout = LockTimeout.IMMEDIATELY.millis
+        val autoLock = autoLock()
+        autoLock.onActivityStarted()
+
+        autoLock.onActivityStopped(restarting = true)
+        pass(TIMEOUT)
+
+        assertFalse(session.isUnlocked)
+    }
+
+    @Test
+    fun `a new choice applies the next time the app is left`() = runTest {
+        val autoLock = autoLock()
+        autoLock.onActivityStarted()
+        timeout = LockTimeout.FIVE_MINUTES.millis
+        autoLock.onActivityStopped(restarting = false)
+
+        pass(TIMEOUT)
+        assertTrue(session.isUnlocked)
+
+        pass(LockTimeout.FIVE_MINUTES.millis - TIMEOUT)
         assertFalse(session.isUnlocked)
     }
 

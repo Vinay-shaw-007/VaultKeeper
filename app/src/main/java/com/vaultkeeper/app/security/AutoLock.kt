@@ -18,6 +18,9 @@ import kotlinx.coroutines.launch
 // The clock is elapsedRealtime rather than wall time: it keeps counting while the phone sleeps, and
 // a user (or a thief) cannot wind it back in Settings.
 //
+// How long is the user's choice (LockTimeout). It is read as the app leaves the screen and turned
+// into a time to lock at, so one that has started counting cannot be changed from under it.
+//
 // Time off screen rather than time since the last touch. Reading a long password off this screen
 // into another device is a normal thing to do and involves no touches at all, and the screen
 // switching itself off counts as leaving anyway.
@@ -28,13 +31,13 @@ class AutoLock(
     private val session: VaultSession,
     private val scope: CoroutineScope,
     private val elapsedMillis: () -> Long,
-    private val timeoutMillis: Long = TIMEOUT_MILLIS,
+    private val timeoutMillis: () -> Long,
 ) {
 
     private var startedActivities = 0
 
-    /** When the last activity left the screen; null while one is showing. */
-    private var hiddenSince: Long? = null
+    /** When the vault stops being allowed to stay open; null while an activity is showing. */
+    private var lockAt: Long? = null
 
     private var timer: Job? = null
 
@@ -42,35 +45,36 @@ class AutoLock(
         // Asked before the deadline is discarded, and before the activity draws its first frame.
         lockIfExpired()
         startedActivities++
-        hiddenSince = null
+        lockAt = null
         timer?.cancel()
     }
 
-    // A rotation stops the old activity and starts the new one a few milliseconds later, so it
-    // arms a timer that is cancelled at once. That needs no special case.
-    fun onActivityStopped() {
+    /**
+     * [restarting] is true when Android is replacing the activity, as it does on a rotation. The
+     * new one starts a moment after the old one stops, so for that moment nothing is on screen.
+     * Somebody who chose to lock immediately did not mean when they turn the phone.
+     */
+    fun onActivityStopped(restarting: Boolean) {
         startedActivities--
         if (startedActivities > 0) return
 
-        hiddenSince = elapsedMillis()
+        val timeout = timeoutMillis().coerceAtLeast(if (restarting) RESTART_MILLIS else 0L)
+        lockAt = elapsedMillis() + timeout
         timer?.cancel()
         timer = scope.launch {
-            delay(timeoutMillis)
+            delay(timeout)
             session.lock()
         }
     }
 
     /** Locks the vault if it has been out of sight for longer than it may stay open. */
     fun lockIfExpired() {
-        val since = hiddenSince ?: return
-        if (elapsedMillis() - since >= timeoutMillis) session.lock()
+        val deadline = lockAt ?: return
+        if (elapsedMillis() >= deadline) session.lock()
     }
 
-    companion object {
-        /**
-         * One minute: long enough to paste a password into another app and come back for the next
-         * one, short enough that a phone put down on a table is not an open vault for long.
-         */
-        const val TIMEOUT_MILLIS: Long = 60_000L
+    private companion object {
+        /** Far longer than replacing an activity takes, and still a lock if it never finishes. */
+        const val RESTART_MILLIS = 5_000L
     }
 }

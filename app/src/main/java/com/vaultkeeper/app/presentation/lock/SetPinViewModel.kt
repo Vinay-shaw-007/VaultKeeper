@@ -23,14 +23,23 @@ class SetPinViewModel @Inject constructor(
     private val _saving = MutableStateFlow(false)
     val saving: StateFlow<Boolean> = _saving.asStateFlow()
 
+    private val _failure = MutableStateFlow<String?>(null)
+    val failure: StateFlow<String?> = _failure.asStateFlow()
+
     fun savePin(raw: String) {
         if (_saving.value) return
         viewModelScope.launch {
             _saving.value = true
+            _failure.value = null
             // Success needs no announcement: setPin opens the session, and this screen goes away.
-            // It returns false only for a PIN below the minimum length, which the screen blocks.
-            pinManager.setPin(raw)
+            // The screen does not offer a PIN that is too short, so what is left is the storage.
+            if (!pinManager.setPin(raw)) _failure.value = NOT_STORED_MESSAGE
             _saving.value = false
         }
+    }
+
+    companion object {
+        const val NOT_STORED_MESSAGE: String =
+            "Your vault could not be saved. Free up some space on this phone and try again."
     }
 }

@@ -2,9 +2,11 @@ package com.vaultkeeper.app.presentation.navigation
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import androidx.navigation.NavHostController
@@ -21,6 +23,9 @@ import com.vaultkeeper.app.presentation.group.GroupListScreen
 import com.vaultkeeper.app.presentation.lock.LockScreen
 import com.vaultkeeper.app.presentation.lock.SetPinScreen
 import com.vaultkeeper.app.presentation.onboarding.OnboardingScreen
+import com.vaultkeeper.app.presentation.settings.ChangePinScreen
+import com.vaultkeeper.app.presentation.settings.LicencesScreen
+import com.vaultkeeper.app.presentation.settings.SettingsScreen
 
 // LEARN: Every destination in the app, in one file and two graphs: the screens that exist while the
 // vault is locked, and the ones that exist while it is open. Which graph is on screen follows
@@ -121,7 +126,33 @@ private fun VaultGraph(navController: NavHostController, modifier: Modifier = Mo
                 onOpenCredential = { id -> navController.navigate(VaultRoute.detail(id)) },
                 onOpenBackup = { navController.navigate(VaultRoute.BACKUP) },
                 onOpenGroups = { navController.navigate(VaultRoute.GROUPS) },
+                onOpenSettings = { navController.navigate(VaultRoute.SETTINGS) },
             )
+        }
+
+        composable(VaultRoute.SETTINGS) { backStackEntry ->
+            val pinChanged by backStackEntry.savedStateHandle
+                .getStateFlow(KEY_PIN_CHANGED, false)
+                .collectAsStateWithLifecycle()
+            SettingsScreen(
+                onBack = { navController.popBackStack() },
+                onChangePin = { navController.navigate(VaultRoute.CHANGE_PIN) },
+                onOpenLicences = { navController.navigate(VaultRoute.LICENCES) },
+                pinChanged = pinChanged,
+                onPinChangedShown = { backStackEntry.savedStateHandle[KEY_PIN_CHANGED] = false },
+            )
+        }
+        composable(VaultRoute.CHANGE_PIN) {
+            ChangePinScreen(
+                onChanged = {
+                    navController.previousBackStackEntry?.savedStateHandle?.set(KEY_PIN_CHANGED, true)
+                    navController.popBackStack()
+                },
+                onCancel = { navController.popBackStack() },
+            )
+        }
+        composable(VaultRoute.LICENCES) {
+            LicencesScreen(onBack = { navController.popBackStack() })
         }
 
         composable(VaultRoute.GROUPS) {
@@ -159,3 +190,6 @@ private fun VaultGraph(navController: NavHostController, modifier: Modifier = Mo
 }
 
 private const val VAULT_STATE_KEY = "vault"
+
+/** Left on the settings entry by the screen that changed the PIN, so settings can say so. */
+private const val KEY_PIN_CHANGED = "pin_changed"

@@ -151,49 +151,65 @@ fun VaultBackupScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding)
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .imePadding(),
         ) {
+            // Above the part that scrolls, not at the top of it. The Import button is at the bottom
+            // of a page longer than most phones, so its answer used to appear out of sight, and an
+            // import that had worked looked like one that had done nothing.
             state.message?.let { message ->
-                MessageBanner(message = message, onDismiss = viewModel::dismissMessage)
+                MessageBanner(
+                    message = message,
+                    onDismiss = viewModel::dismissMessage,
+                    modifier = Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp),
+                )
             }
 
-            ExportCard(
-                passphrase = exportPassphrase,
-                confirmation = exportConfirmation,
-                enabled = !state.busy,
-                working = state.exportStage == ExportStage.Working,
-                onPassphraseChange = { exportPassphrase = it },
-                onConfirmationChange = { exportConfirmation = it },
-                onExport = { viewModel.beginExport(exportPassphrase, exportConfirmation) },
-            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                ExportCard(
+                    passphrase = exportPassphrase,
+                    confirmation = exportConfirmation,
+                    enabled = !state.busy,
+                    working = state.exportStage == ExportStage.Working,
+                    onPassphraseChange = { exportPassphrase = it },
+                    onConfirmationChange = { exportConfirmation = it },
+                    onExport = { viewModel.beginExport(exportPassphrase, exportConfirmation) },
+                )
 
-            ImportCard(
-                selectedFile = state.selectedImportUri,
-                passphrase = importPassphrase,
-                enabled = !state.busy,
-                working = state.importing,
-                onChooseFile = { openDocument.launch(arrayOf("*/*")) },
-                onPassphraseChange = { importPassphrase = it },
-                onClearFile = {
-                    viewModel.clearImportFile()
-                    importPassphrase = ""
-                },
-                onImport = {
-                    state.selectedImportUri?.let { uri ->
-                        viewModel.import(uri, importPassphrase)
+                ImportCard(
+                    selectedFile = state.selectedImportUri,
+                    passphrase = importPassphrase,
+                    enabled = !state.busy,
+                    working = state.importing,
+                    onChooseFile = { openDocument.launch(arrayOf("*/*")) },
+                    onPassphraseChange = { importPassphrase = it },
+                    onClearFile = {
+                        viewModel.clearImportFile()
                         importPassphrase = ""
-                    }
-                },
-            )
+                    },
+                    onImport = {
+                        state.selectedImportUri?.let { uri ->
+                            viewModel.import(uri, importPassphrase)
+                            importPassphrase = ""
+                        }
+                    },
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun MessageBanner(message: BackupMessage, onDismiss: () -> Unit) {
+private fun MessageBanner(
+    message: BackupMessage,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Card(
         colors = CardDefaults.cardColors(
             containerColor = if (message.isError) {
@@ -202,7 +218,7 @@ private fun MessageBanner(message: BackupMessage, onDismiss: () -> Unit) {
                 MaterialTheme.colorScheme.secondaryContainer
             },
         ),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
     ) {
         Row(
             modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
@@ -449,7 +465,7 @@ private fun ReauthDialog(
                 PinPad(
                     enabled = gate.keysEnabled,
                     onDigit = { digit ->
-                        if (pin.length < MAX_PIN_LENGTH) {
+                        if (pin.length < PinManager.MAX_PIN_LENGTH) {
                             onDigit()
                             pin += digit
                         }
@@ -475,7 +491,6 @@ private fun ReauthDialog(
     )
 }
 
-private const val MAX_PIN_LENGTH = 12
 
 @Preview(showBackground = true)
 @Composable

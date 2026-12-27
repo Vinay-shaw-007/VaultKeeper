@@ -15,16 +15,18 @@ class InMemoryVaultKeyStore : VaultKeyStore {
     private var attempts = 0
     private var lockedUntil = 0L
 
-    override fun readPinWrappedPassphrase(): String? = pinWrapped
+    /** Set to make the next writes fail, as they do on a phone with no space left. */
+    var full = false
 
-    override fun writePinWrappedPassphrase(record: String) {
-        pinWrapped = record
-    }
+    override fun readPinWrappedPassphrase(): String? = pinWrapped
 
     override fun readPinSalt(): String? = salt
 
-    override fun writePinSalt(salt: String) {
+    override fun writePinWrapping(record: String, salt: String): Boolean {
+        if (full) return false
+        pinWrapped = record
         this.salt = salt
+        return true
     }
 
     override fun readBiometricWrappedPassphrase(): String? = biometricWrapped

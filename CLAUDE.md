@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-VaultKeeper is a password manager past the end of **Phase 4 (credential CRUD)** — the last planned phase — plus a hardening pass and five post-phase features: **encrypted export/import**, **credential grouping**, **duplicate detection**, a **first-run onboarding flow**, and an **autofill service** (fill path verified end to end on hardware; saving is not built — see Autofill). The app is feature-complete end to end: a five-page intro on a fresh install, then unlock, then add / view / edit / delete credentials with live search, four sort orders, user-created groups managed on their own screen and shown as filter chips and sectioned headers, a duplicate check on save, secure clipboard handling, and an encrypted backup the user can carry to a new device. Once enabled in Android settings, it also fills logins in other apps, behind the same lock.
+VaultKeeper is a password manager past the end of **Phase 4 (credential CRUD)** — the last planned phase — plus a hardening pass and five post-phase features: **encrypted export/import**, **credential grouping**, **duplicate detection**, a **first-run onboarding flow**, and an **autofill service** (fill path verified end to end on hardware; saving is not built — see Autofill). The app is feature-complete end to end: a five-page intro on a fresh install, then unlock, then add / view / edit / delete credentials with live search, four sort orders, user-created groups managed on their own screen and shown as filter chips and sectioned headers, a duplicate check on save, secure clipboard handling, and an encrypted backup the user can carry to a new device. Once enabled in Android settings, it also fills logins in other apps, behind the same lock. A Settings screen changes the PIN and the lock time, and links the privacy policy and the licences.
 
 What is real: the package layout and Hilt graph; the Room entity/DAO/database opened through SQLCipher with a Keystore-wrapped passphrase; AES-256-GCM per-field password encryption on top of that; root detection gating `MainActivity`; the app lock (PBKDF2 PIN, `BIOMETRIC_STRONG` prompt, persisted, growing lockout); and the full credential UI backed by a reactive `combine()` pipeline.
 
@@ -92,11 +92,18 @@ And `playstore/listing.md` holds paste-ready copy whose **long lines are deliber
 Play preserves newlines literally, so re-wrapping the prose would break paragraphs
 mid-sentence on a phone.
 
+**`OpenSourceNoticesTest` fails when a library is added to the build and not to the licence list.** It
+reads the `implementation(libs.…)` lines, so it does not see what those bring with them; after adding
+one, check `app:dependencies --configuration releaseRuntimeClasspath` for new groups. LibTomCrypt and
+SQLite are inside SQLCipher's native library and appear in no dependency list at all.
+
 What is still open:
 
 - **The uploaded bundle carries no native debug symbols**, which Play warns about on every upload: `libsqlcipher.so` is native code and no symbol file was attached, so native crashes and ANRs will be harder to read in Play Console. It is advisory, it did not block anything, and it **cannot be fixed on `versionCode 1`** — symbols ship inside the artifact, so it needs a new bundle. Worth adding to the next release via `ndk { debugSymbolLevel = "FULL" }` on the release build type.
 - **The upload key is registered with Play and is still a single copy on one machine.** It lives at `C:/Users/abhis/keys/vaultkeeper-upload.jks` (alias `upload`, RSA 4096, valid to January 2054), its four properties are in `~/.gradle/gradle.properties` — outside the repo, as the signing note under Build configuration explains — and its fingerprints are confirmed to match what Play now expects (SHA-256 `68:9A:CF:…:53:90`). Back it up off this machine: it signs every future upload, and while a reset is possible it is a support round-trip.
 - **R8 is on and verified end to end on hardware.** `optimization { enable = true }`; see the two R8 notes under Build configuration. Nothing here is outstanding.
+- **The released build shows no privacy policy and no licences.** Google Play requires every app to show its privacy policy inside the app as well as in the store, and SQLCipher's and Apache's licences require their texts to be passed on. Both are on `dev`, under Settings, and reach users with `versionCode 2`.
+- **`privacy/index.html` and `playstore/listing.md` describe the next release** as of 2026-12-27, not the live one. Publish both when it goes out, and set the policy's date to that day. The exception is the listing's old "sort by when entries were created", which no version has ever done.
 - **A 6-digit PIN is now the minimum, and raising it needed two constants rather than one.** `MIN_PIN_LENGTH` is 6 and governs creation; `MIN_UNLOCK_PIN_LENGTH` stays 4 and governs what the unlock keypad will submit. The vault stores no record of how long the existing PIN is, only a blob it unwraps, so gating the unlock path on the new policy would permanently lock out a vault created under the old one. The dots follow the *policy* (six placeholders), the confirm button follows the *floor* — that split was got wrong once and reported from the device, so do not "simplify" the two constants into one. The wait after wrong PINs now grows; see "Five wrong PINs start a wait" under App lock.
 - **Lint has no code findings.** As of 2026-12-27 it reports three ids, all of them "a newer version exists": `AndroidGradlePluginVersion`, `GradleDependency` and `NewerVersionAvailable`. They are cleared by updating dependencies, which is its own piece of work. `AutoboxingStateCreation` was fixed with `mutableLongStateOf`, and `DataExtractionRules` is suppressed on the manifest `<application>` with the reasoning inline.
 - **Nothing outstanding in the group feature.** The two behaviours that had never been driven on a device — duplicate-name rejection on create and rename, and delete-keeps-credentials seen on screen rather than only in the migration test — were confirmed on hardware on 2026-09-01; see "Verified on hardware" under Credential UI.
@@ -186,13 +193,15 @@ domain/       model, repository interfaces, use-cases, export/ (VaultExportCodec
 data/         local/ (Room entity, DAO, VaultDatabase, VaultConnection), repository/ (implements
               the domain interface)
 presentation/ navigation/, lock/ (LockScreen + LockViewModel, SetPinScreen + SetPinViewModel,
-              UnlockGate, PinScreenLayout), autofill/ (AutofillPickerScreen + ViewModel),
+              CurrentPinEntry, NewPinEntry, UnlockGate, PinScreenLayout), settings/
+              (SettingsScreen, ChangePinScreen + ViewModel each, LicencesScreen,
+              OpenSourceNotices), autofill/ (AutofillPickerScreen + ViewModel),
               credential/list/, credential/form/, credential/detail/ (screen + ViewModel each),
               backup/ (VaultBackupScreen + VaultBackupViewModel), group/ (GroupListScreen +
               GroupListViewModel), onboarding/ (OnboardingScreen + OnboardingPages +
               OnboardingViewModel), components/ (PinPad, PinStatus, Loading)
 security/     KeyProvider, KeystoreManager, EncryptedPayload, VaultPassphraseProvider,
-              RootDetectionManager, PinManager, VaultKeyStore, VaultSession, AutoLock,
+              RootDetectionManager, PinManager, VaultKeyStore, VaultSession, AutoLock, LockSettings,
               BiometricHelper, PasswordGenerator, SecureClipboard, ClipboardWipeJobService,
               export/ (AesGcmVaultExportCodec, ExportDocument, ContentResolverDocumentStore)
 autofill/     VaultAutofillService, AutofillUnlockActivity, AutofillStructureParser,
@@ -210,7 +219,7 @@ security layer, not its owner — the unlock flow injects the same `KeystoreMana
 
 **Hilt.** `VaultKeeperApplication` is `@HiltAndroidApp` (registered in the manifest); `MainActivity` is `@AndroidEntryPoint`, which is what lets `hiltViewModel()` resolve inside its composables. Use-case classes stay free of `@Inject` — `DomainModule` provides them — so they remain plain constructors in tests. Every provider body is real as of Phase 4; the use-cases stay unscoped because they hold no state.
 
-**Navigation.** One file, `presentation/navigation/VaultKeeperNavHost.kt`, holding two graphs — `LockedGraph` (`onboarding`, `set_pin`, `lock`) and `VaultGraph` (everything else) — with string routes declared in `VaultRoute`: `onboarding`, `set_pin`, `lock`, `list`, `add`, `edit/{id}`, `detail/{id}`, `backup`, `groups`. Screens take plain values (`Long?`, lambdas), never `NavBackStackEntry`, so they stay previewable. Type-safe routes are now *possible* — the kotlinx-serialization plugin was added for the export format — but the graph still uses strings, and switching is a deliberate change rather than a free one.
+**Navigation.** One file, `presentation/navigation/VaultKeeperNavHost.kt`, holding two graphs — `LockedGraph` (`onboarding`, `set_pin`, `lock`) and `VaultGraph` (everything else) — with string routes declared in `VaultRoute`: `onboarding`, `set_pin`, `lock`, `list`, `add`, `edit/{id}`, `detail/{id}`, `backup`, `groups`, `settings`, `change_pin`, `licences`. Screens take plain values (`Long?`, lambdas), never `NavBackStackEntry`, so they stay previewable. Type-safe routes are now *possible* — the kotlinx-serialization plugin was added for the export format — but the graph still uses strings, and switching is a deliberate change rather than a free one.
 
 `backup` is in `VaultGraph`, so it is unreachable before an unlock; that is the structural half of the guarantee, and the export flow's own re-authentication is the other half.
 
@@ -226,7 +235,7 @@ So: a screen with its own `Scaffold` (the three credential screens) gets insets 
 
 **A screen with text fields also needs `consumeWindowInsets(innerPadding).imePadding()` on its scrolling content.** Edge-to-edge means the window no longer shrinks for the keyboard, so without it the keyboard covered Save on the add and edit form, and scrolling could not reach it. The `consume` half stops the navigation bar being counted twice.
 
-**All PIN entry shares `PinScreenLayout`**, which puts the text beside the keypad when the window is wide and short. On a phone held sideways the bottom row, with 0 and Confirm in it, used to be off the screen.
+**All PIN entry shares `PinScreenLayout`**, through `CurrentPinEntry` for a PIN the vault has (lock screen, first step of a change) and `NewPinEntry` for one it does not (first run, last step of a change). The layout puts the text beside the keypad when the window is wide and short. On a phone held sideways the bottom row, with 0 and Confirm in it, used to be off the screen.
 
 **`MainActivity` extends `FragmentActivity`, not `ComponentActivity`.** Every public `androidx.biometric.BiometricPrompt` constructor takes a `FragmentActivity` — the library hosts its prompt in a fragment so it survives configuration change, and the `Context`-based constructor is `@RestrictTo(LIBRARY)`. `FragmentActivity` *is* a `ComponentActivity`, so `enableEdgeToEdge`, `setContent`, Hilt and `hiltViewModel()` are unaffected. This is not `AppCompatActivity`, so the plain `android:Theme.Material.Light.NoActionBar` window theme still works — do not "upgrade" it.
 
@@ -314,7 +323,13 @@ Four rules in it are easy to break. The count is cleared only by opening the vau
 
 **Raw PINs never reach a ViewModel field.** Entered digits live in the screen's `remember` state and are passed as call arguments only. Note `remember`, *not* `rememberSaveable` — saved instance state is written to disk by the framework, so a saveable PIN would be a plaintext PIN on disk.
 
-**The vault locks after a minute off screen, whatever was on it.** `AutoLock` is driven by activity callbacks registered in `VaultKeeperApplication`, so the autofill activity counts too. It keeps a timer *and* a deadline, because Android freezes background processes and a frozen process runs no timers: the timer drops the key while the user is elsewhere, and `lockIfExpired()` compares clocks at each way in — an activity starting, `AutofillUnlockActivity.onCreate`, and the top of `onFillRequest`. **A new entry point must ask too.** The clock is `elapsedRealtime`, which counts through sleep and cannot be wound back in Settings.
+**Changing the PIN replaces one of the two wrappings and nothing else.** The passphrase stays the same, so the database is not rewritten and the fingerprint copy keeps working. Three things make it safe, and each has a test:
+
+- **The record and its salt are written in one `commit()`** (`writePinWrapping`). Written separately, being killed in between would leave the old record beside the new salt, and no PIN would ever open that vault again. A failed `commit()` has still changed the values in memory, so the old pair is put back.
+- **The new record is opened before it replaces the old one.** This is the only operation that overwrites the only PIN copy of the key, and a bad copy would not be noticed until the next launch.
+- **It asks who is there first**, through the same `UnlockGate` and lockout as everywhere else, or anybody handed an unlocked phone could lock the owner out. A fingerprint counts, which makes this screen the way back for somebody who has forgotten the PIN and still has their finger.
+
+**The vault locks when the app has been off screen for as long as the user chose**: at once, or after 1 (the default), 5 or 15 minutes. There is no "never". `AutoLock` reads `LockSettings` each time the app leaves the screen. Two things follow from allowing "at once". A rotation leaves nothing on screen for a moment, so `onActivityStopped` is told whether the activity is only being replaced. And the lock screen can be composed while the app is still on its way out, when Android refuses to show a fingerprint prompt, so `LockScreen` waits for `withResumed` before it spends its one automatic prompt. Without that, coming back showed the keypad alone. `AutoLock` is driven by activity callbacks registered in `VaultKeeperApplication`, so the autofill activity counts too. It keeps a timer *and* a deadline, because Android freezes background processes and a frozen process runs no timers: the timer drops the key while the user is elsewhere, and `lockIfExpired()` compares clocks at each way in — an activity starting, `AutofillUnlockActivity.onCreate`, and the top of `onFillRequest`. **A new entry point must ask too.** The clock is `elapsedRealtime`, which counts through sleep and cannot be wound back in Settings.
 
 **`PinManager` opens the session last.** The lock screen leaves the composition the moment the session opens and its ViewModel is cancelled with it, so anything after `session.unlock` in an unlock path might not run.
 
@@ -463,6 +478,8 @@ The header is plaintext on purpose — it leaks only that this is a VaultKeeper 
 
 **The passphrase is UTF-8 encoded before it reaches `PBEKeySpec`.** `PBEKeySpec` takes a `char[]` and leaves the char-to-byte conversion to the provider, and providers have historically disagreed — some encode UTF-8, some keep only the low byte of each char, which silently weakens a non-ASCII passphrase and makes the derived key implementation-dependent. Inside the app that is invisible; for a file meant to be reopened on another device, possibly on a different Android version, it is a file that stops opening. `deriveKey` pins the input to explicit UTF-8 bytes, and there is a test with Cyrillic and emoji in the passphrase.
 
+**The result of an export or import is shown above the part of the screen that scrolls.** It used to be the first thing inside it, and the Import button is at the bottom of a page longer than the phone, so the answer appeared out of sight and an import that had worked looked like one that had done nothing.
+
 **Export re-authenticates; import does not.** Export is the only action in the app that puts every password into a file, and the only one whose damage survives locking the phone again — an unlocked handset left on a desk is otherwise enough. `exportTo` can only write a sealed vault, and only a passed re-authentication produces one, so the gate cannot be skipped by reaching the write directly; a cancelled file picker calls `cancelExport()`, which discards it. Import only adds rows and reveals nothing, so gating it would be ceremony. The asymmetry follows the damage. Re-auth runs through the same `UnlockGate` as the lock screen, so the limit on wrong PINs is the same one. It did not use to be: this prompt counted wrong PINs and never acted on the count, so an unlocked phone was enough to guess the PIN without limit.
 
 **The vault is sealed before the file picker opens, not after.** The picker can stay open longer than the auto-lock allows, and a lock takes the screen holding the typed passphrase with it. When sealing came after the picker, that produced "Use at least 12 characters" and an **empty file that looked like a backup**. Now what waits behind the picker is ciphertext, and an empty vault is caught before the picker creates anything. The picker request is a `Channel` collected only while the screen is resumed, because sealing takes about 150 ms per password on a StrongBox phone and the user may have left by then. If Android kills the app behind the picker the ciphertext is gone too; `exportTo` then says nothing was written rather than staying silent. Both cases were driven on an emulator on 2026-12-27.
@@ -601,18 +618,24 @@ fill path cannot be exercised from within VaultKeeper. Both branches were driven
 - **Vault already unlocked** — "Choose a login", then the picker with no challenge.
 - **Apps that lie** — one claiming to show github.com, and one doing it under Firefox's package name
   with the wrong signature. Neither was offered the GitHub login as a match, and both got the warning.
-- **Left alone for a minute** — the picker locks with the vault. The row may still say "Choose a
+- **Left alone until the lock time** — the picker locks with the vault. The row may still say "Choose a
   login", because Android keeps the old answer; tapping it asks for an unlock.
 
 The harness is `com.github.testharness`, which reverses to `github.com` and so matches a credential
 saved with that URL. The fill path was also driven on hardware on 2026-09-02, before the picker.
 
-Two dead ends are recorded so nobody repeats them:
+**Chrome fills from VaultKeeper once the user tells it to, and not before.** This file used to call
+Chrome a dead end, which stopped being true with Chrome 135. The setting is *Autofill using another
+service*, in Chrome's own settings, and it is off by default; with it off, `dumpsys autofill` reports
+`No sessions`. With it on, the row, the picker ("Signing in to localhost, in Chrome") and the fill all
+worked with no change here, on an emulator on 2026-12-27 with Chrome 133 and the feature switched on
+by flag. An app can read whether it is on, from
+`content://com.android.chrome.AutofillThirdPartyModeContentProvider/autofill_third_party_mode`
+(column `autofill_third_party_state`; Chrome 159 on the test phone answers 0). Nothing in the app
+tells the user about this yet.
 
-- **Chrome does not use third-party autofill for web page forms.** `dumpsys autofill` reported
-  `No sessions` with `github.com/login` focused. Chrome uses Google Password Manager internally.
-  This is a Chrome policy, not a fault here, and it means **github.com in Chrome will not show
-  VaultKeeper** — a real expectation to set in the README and listing.
+One dead end is recorded so nobody repeats it:
+
 - **The Settings Wi-Fi password field is marked not-autofillable** by the platform, so it raises no
   request either.
 

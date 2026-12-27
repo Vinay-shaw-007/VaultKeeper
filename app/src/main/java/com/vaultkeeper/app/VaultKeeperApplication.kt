@@ -39,7 +39,8 @@ private class AutoLockCallbacks(
     private val autoLock: AutoLock,
 ) : Application.ActivityLifecycleCallbacks {
     override fun onActivityStarted(activity: Activity) = autoLock.onActivityStarted()
-    override fun onActivityStopped(activity: Activity) = autoLock.onActivityStopped()
+    override fun onActivityStopped(activity: Activity) =
+        autoLock.onActivityStopped(restarting = activity.isChangingConfigurations)
 
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
     override fun onActivityResumed(activity: Activity) = Unit

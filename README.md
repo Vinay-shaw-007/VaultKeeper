@@ -24,11 +24,10 @@ Live on Google Play closed testing as `com.vinayshaw.vaultkeeper`. Release
 `1 (1.0)` cleared review on 3 September 2026 and is installable by invited
 testers in India. R8 is enabled and verified end to end on hardware, and the
 [privacy policy](https://vinay-shaw-007.github.io/vaultkeeper-privacy/) is
-published and matches the shipped bundle.
+published. The copy in `privacy/` is ahead of it and describes the next release.
 
-What remains is not code: twelve testers must be opted in continuously for
-fourteen days before production access can be requested. `versionCode 1` is
-spent, so every future build needs `versionCode = 2`, then 3.
+Production access has been applied for. `versionCode 1` is spent, so every future
+build needs `versionCode = 2`, then 3.
 
 ## What it does
 
@@ -37,17 +36,17 @@ spent, so every future build needs `versionCode = 2`, then 3.
 - Duplicate detection on save, with an explanation of *why* two entries matched
 - A password generator (16 characters from a 90-character alphabet — 103 bits)
 - Encrypted export and import, for moving a vault to a new phone
-- App lock: PIN or Class 3 fingerprint, locking itself after a minute in the background.
-  Five wrong PINs start a wait that grows from 30 seconds to an hour, and restarting
+- App lock: PIN or Class 3 fingerprint, locking itself when the app leaves the screen: at
+  once, or after 1, 5 or 15 minutes. The PIN can be changed in Settings. Five wrong PINs start a wait that grows from 30 seconds to an hour, and restarting
   the app or the phone does not shorten it
 - A five-page first-run introduction
 - An autofill service that fills logins in other apps, behind the same lock. You pick the
   login inside VaultKeeper, so the other app only ever learns the one you chose
 
-Two limits on the autofill worth stating plainly. **Chrome does not call
-third-party autofill services for web page forms** — it uses Google Password
-Manager internally — so VaultKeeper appears in apps rather than on websites, and
-that is Chrome's policy rather than a gap here. And the service **fills but does
+Two limits on the autofill worth stating plainly. **Chrome does not ask other
+password managers until it is told to**: choose "Autofill using another service" in
+Chrome's own settings, and VaultKeeper fills web pages there too. Chrome 135 and later
+have that setting, and it is off by default. And the service **fills but does
 not save**: the response carries no `SaveInfo`, so Android never offers to store a
 new login, because doing it properly means moving a plaintext password through an
 `Intent` and that deserves its own design pass rather than a quiet shortcut.
@@ -147,7 +146,8 @@ no source at all. That is also why the third permission above is prefixed
 ```
 domain/        models, repository interfaces, use-cases, export and autofill contracts
 data/          Room entity, DAO, database, repository implementation
-presentation/  navigation, lock, credential list/form/detail, backup, groups, onboarding
+presentation/  navigation, lock, credential list/form/detail, backup, groups, settings,
+               onboarding
 security/      Keystore, passphrase wrapping, PIN, biometrics, clipboard, export codec
 autofill/      the autofill service, its unlock activity, structure parsing, browser checks
 di/            Hilt modules
@@ -165,3 +165,6 @@ shaped each decision, and the things that have already gone wrong once.
 ## Licence
 
 Proprietary — all rights reserved. See [LICENSE](LICENSE).
+
+The libraries it is built with keep their own licences. They are listed in the app
+under Settings, from `OpenSourceNotices.kt` and the texts in `app/src/main/res/raw`.

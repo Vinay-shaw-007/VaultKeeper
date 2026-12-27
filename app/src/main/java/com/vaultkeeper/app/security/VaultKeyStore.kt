@@ -1,5 +1,6 @@
 package com.vaultkeeper.app.security
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
@@ -18,12 +19,19 @@ interface VaultKeyStore {
     /** The vault passphrase wrapped by the PIN, or null when no vault exists yet. */
     fun readPinWrappedPassphrase(): String?
 
-    fun writePinWrappedPassphrase(record: String)
-
     /** PBKDF2 salt for the PIN-derived key. Not secret; it exists to defeat precomputed tables. */
     fun readPinSalt(): String?
 
-    fun writePinSalt(salt: String)
+    /**
+     * Stores a wrapped passphrase and the salt that goes with it, replacing any earlier pair.
+     *
+     * One call for both, because neither opens anything without the other. Written one after the
+     * other, being killed in between while the PIN was being changed would leave the old record
+     * beside the new salt, and no PIN would ever open that vault again.
+     *
+     * @return false if they could not be stored, in which case the earlier pair is still in place.
+     */
+    fun writePinWrapping(record: String, salt: String): Boolean
 
     /** The same passphrase wrapped by the auth-bound key, or null if biometric unlock is unset. */
     fun readBiometricWrappedPassphrase(): String?
@@ -68,17 +76,30 @@ class SharedPreferencesVaultKeyStore(
 
     override fun readPinWrappedPassphrase(): String? = preferences.getString(KEY_PIN_WRAPPED, null)
 
-    // commit = true, not apply(): a vault the user was told was created, then lost to a process
-    // death before the async write landed, is a vault they can never open again.
-    override fun writePinWrappedPassphrase(record: String) {
-        preferences.edit(commit = true) { putString(KEY_PIN_WRAPPED, record) }
-    }
-
     override fun readPinSalt(): String? = preferences.getString(KEY_PIN_SALT, null)
 
-    override fun writePinSalt(salt: String) {
-        preferences.edit(commit = true) { putString(KEY_PIN_SALT, salt) }
+    // commit(), not apply(): a vault the user was told was created, then lost to a process death
+    // before the async write landed, is a vault they can never open again.
+    //
+    // A failed commit() -- the phone's storage is full -- has still changed what this process reads
+    // back. Left like that, the new PIN would work until the app was next killed and the old one
+    // afterwards, so the earlier pair is put back.
+    override fun writePinWrapping(record: String, salt: String): Boolean {
+        val oldRecord = readPinWrappedPassphrase()
+        val oldSalt = readPinSalt()
+        if (commitPinWrapping(record, salt)) return true
+        commitPinWrapping(oldRecord, oldSalt)
+        return false
     }
+
+    /** Null removes. */
+    // Lint would have this use edit(commit = true) { }, which does not say whether it worked.
+    @SuppressLint("UseKtx")
+    private fun commitPinWrapping(record: String?, salt: String?): Boolean =
+        preferences.edit()
+            .putString(KEY_PIN_WRAPPED, record)
+            .putString(KEY_PIN_SALT, salt)
+            .commit()
 
     override fun readBiometricWrappedPassphrase(): String? =
         preferences.getString(KEY_BIOMETRIC_WRAPPED, null)

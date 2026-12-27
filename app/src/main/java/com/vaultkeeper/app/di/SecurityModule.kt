@@ -15,11 +15,13 @@ import com.vaultkeeper.app.security.BiometricHelper
 import com.vaultkeeper.app.security.JobSchedulerWipeBackstop
 import com.vaultkeeper.app.security.KeyProvider
 import com.vaultkeeper.app.security.KeystoreManager
+import com.vaultkeeper.app.security.LockSettings
 import com.vaultkeeper.app.security.PasswordGenerator
 import com.vaultkeeper.app.security.PinManager
 import com.vaultkeeper.app.security.VaultKeyStore
 import com.vaultkeeper.app.security.RootDetectionManager
 import com.vaultkeeper.app.security.SecureClipboard
+import com.vaultkeeper.app.security.SharedPreferencesLockSettings
 import com.vaultkeeper.app.security.SharedPreferencesVaultKeyStore
 import com.vaultkeeper.app.security.VaultPassphraseProvider
 import com.vaultkeeper.app.security.VaultSession
@@ -61,11 +63,17 @@ object SecurityModule {
     // should happen now rather than after whatever is already queued there.
     @Provides
     @Singleton
-    fun provideAutoLock(session: VaultSession): AutoLock = AutoLock(
+    fun provideAutoLock(session: VaultSession, settings: LockSettings): AutoLock = AutoLock(
         session = session,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
         elapsedMillis = SystemClock::elapsedRealtime,
+        timeoutMillis = { settings.timeout.millis },
     )
+
+    @Provides
+    @Singleton
+    fun provideLockSettings(@ApplicationContext context: Context): LockSettings =
+        SharedPreferencesLockSettings(context)
 
     @Provides
     @Singleton

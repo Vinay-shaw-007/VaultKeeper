@@ -12,6 +12,8 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import javax.crypto.SecretKey
+import javax.crypto.spec.SecretKeySpec
 
 /**
  * JVM unit test -- runs under `gradlew test`, no device or emulator required.
@@ -290,6 +292,111 @@ class PinManagerTest {
         ).awaitAll()
 
         assertEquals(listOf(PinResult.LockedOut, PinResult.LockedOut), results)
+    }
+
+    @Test
+    fun `after a change the new PIN opens the same vault and the old one does not`() = runTest {
+        pinManager.setPin("142857")
+        val passphrase = session.copyPassphrase()
+
+        assertTrue(pinManager.changePin("758241"))
+        session.lock()
+
+        assertTrue(pinManager.verifyPin("142857") is PinResult.Wrong)
+        assertEquals(PinResult.Unlocked, pinManager.verifyPin("758241"))
+        // The same key, so the database it opens is untouched.
+        assertArrayEquals(passphrase, session.copyPassphrase())
+        assertEquals(1, erasedDatabases)
+    }
+
+    @Test
+    fun `changing the PIN gives it a new salt and leaves the fingerprint copy alone`() = runTest {
+        pinManager.setPin("142857")
+        store.writeBiometricWrappedPassphrase("sealed by the fingerprint key")
+        val salt = store.readPinSalt()
+
+        pinManager.changePin("758241")
+
+        assertNotEquals(salt, store.readPinSalt())
+        assertEquals("sealed by the fingerprint key", store.readBiometricWrappedPassphrase())
+    }
+
+    @Test
+    fun `a new PIN that is too short changes nothing`() = runTest {
+        pinManager.setPin("142857")
+
+        assertFalse(pinManager.changePin("75824"))
+        session.lock()
+
+        assertEquals(PinResult.Unlocked, pinManager.verifyPin("142857"))
+    }
+
+    @Test
+    fun `a locked vault cannot be given a new PIN`() = runTest {
+        pinManager.setPin("142857")
+        session.lock()
+
+        assertFalse(pinManager.changePin("758241"))
+
+        assertEquals(PinResult.Unlocked, pinManager.verifyPin("142857"))
+    }
+
+    @Test
+    fun `a change that cannot be stored leaves the old PIN working`() = runTest {
+        pinManager.setPin("142857")
+        store.full = true
+
+        assertFalse(pinManager.changePin("758241"))
+        session.lock()
+
+        assertEquals(PinResult.Unlocked, pinManager.verifyPin("142857"))
+    }
+
+    @Test
+    fun `a new copy that would not open is never stored`() = runTest {
+        // A Keystore that seals with one key and opens with another. The write would succeed, and
+        // without the check nobody would know until no PIN opened the vault.
+        val keys = MisfiringKeyProvider()
+        val provider = VaultPassphraseProvider(
+            store = store,
+            fileEraser = { },
+            keystoreManager = KeystoreManager(keys),
+            keyProvider = keys,
+            dispatcher = Dispatchers.Unconfined,
+        )
+        val pinManager = PinManager(provider, store, session, elapsedMillis = { now })
+        pinManager.setPin("142857")
+        val record = store.readPinWrappedPassphrase()
+
+        keys.misfireOnce = true
+        assertFalse(pinManager.changePin("758241"))
+        session.lock()
+
+        assertEquals(record, store.readPinWrappedPassphrase())
+        assertEquals(PinResult.Unlocked, pinManager.verifyPin("142857"))
+    }
+
+    @Test
+    fun `a vault that cannot be stored is not opened either`() = runTest {
+        store.full = true
+
+        assertFalse(pinManager.setPin("142857"))
+
+        // Open, it would take passwords that nothing could read after the next restart.
+        assertFalse(session.isUnlocked)
+        assertFalse(pinManager.isPinSet())
+    }
+
+    private class MisfiringKeyProvider(
+        private val real: KeyProvider = FakeKeyProvider(),
+    ) : KeyProvider by real {
+        var misfireOnce = false
+
+        override fun getOrCreateKey(): SecretKey {
+            if (!misfireOnce) return real.getOrCreateKey()
+            misfireOnce = false
+            return SecretKeySpec(ByteArray(32) { 99 }, "AES")
+        }
     }
 
     private companion object {

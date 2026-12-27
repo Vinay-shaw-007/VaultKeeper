@@ -48,6 +48,17 @@ object VaultRoute {
      */
     const val GROUPS: String = "groups"
 
+    /** Change the PIN, when to lock, the privacy policy and the licences. */
+    const val SETTINGS: String = "settings"
+
+    /**
+     * Changing the PIN. Behind the unlock like everything else here, and it asks again anyway: an
+     * open vault only proves that its owner was there a while ago.
+     */
+    const val CHANGE_PIN: String = "change_pin"
+
+    const val LICENCES: String = "licences"
+
     fun edit(id: Long): String = "edit/$id"
 
     fun detail(id: Long): String = "detail/$id"

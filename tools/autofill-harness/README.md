@@ -7,11 +7,12 @@ build — `settings.gradle.kts` at the repository root does not include it, and 
 
 An autofill service only ever runs inside **other** apps, and `VaultAutofillService` deliberately
 refuses requests from its own package, so there is no way to exercise the fill path from inside
-VaultKeeper. The two obvious third-party targets are both dead ends:
+VaultKeeper. The two obvious third-party targets do not replace it:
 
-- **Chrome does not use third-party autofill for web page forms.** It uses Google Password Manager
-  internally; `dumpsys autofill` reports `No sessions` with a login form focused. This is Chrome
-  policy, not a fault in VaultKeeper, and it means github.com in Chrome will never offer it.
+- **Chrome only asks other password managers when it is told to.** Until "Autofill using another
+  service" is chosen in Chrome's settings, `dumpsys autofill` reports `No sessions` with a login form
+  focused. With it chosen, VaultKeeper fills web pages, which was checked on 2026-12-27. That tests
+  web pages in a browser, not a form in an app.
 - **The Settings Wi-Fi password field is marked not-autofillable** by the platform, so it raises no
   request either.
 

@@ -88,6 +88,7 @@ fun CredentialListScreen(
     onOpenCredential: (Long) -> Unit,
     onOpenBackup: () -> Unit,
     onOpenGroups: () -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: CredentialListViewModel = hiltViewModel(),
 ) {
@@ -297,6 +298,19 @@ fun CredentialListScreen(
                                     },
                                 )
                             }
+                            DropdownMenuItem(
+                                text = { Text("Settings") },
+                                onClick = {
+                                    overflowOpen = false
+                                    onOpenSettings()
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_settings),
+                                        contentDescription = null,
+                                    )
+                                },
+                            )
                         }
                     }
                 },
