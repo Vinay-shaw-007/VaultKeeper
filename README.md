@@ -16,6 +16,9 @@ android.permission.USE_FINGERPRINT
 com.vinayshaw.vaultkeeper.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
 ```
 
+Google Play adds a fourth when it delivers the app, `com.android.vending.CHECK_LICENSE`, for its own
+check that the app was installed from the store.
+
 There is nothing there that can reach a network. When the app looks for a newer version of itself, it
 asks the Play Store app on the phone, and that is the one that goes online.
 

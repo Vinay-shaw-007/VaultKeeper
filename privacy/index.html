@@ -92,13 +92,16 @@ it is protected as follows:</p>
 your stored passwords cannot be read without one of them — by anyone, including the developer.</p>
 
 <h2>Permissions the app requests</h2>
-<p>Three, in total:</p>
+<p>Four, in total:</p>
 <ul>
   <li><code>USE_BIOMETRIC</code> and <code>USE_FINGERPRINT</code> — to offer fingerprint unlock.
       The app never receives your fingerprint data. Android performs the match inside secure
       hardware and returns only success or failure.</li>
   <li><code>DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION</code> — an internal permission added
       automatically by Android's own support libraries. It grants no access to anything.</li>
+  <li><code>CHECK_LICENSE</code> — added by Google Play when it delivers the app. It lets the app ask
+      the Play Store on your phone whether it was installed from there. It gives no access to the
+      internet or to your vault.</li>
 </ul>
 <p>Notably absent is <code>INTERNET</code>. Without it, Android will not allow the app to open a
 network connection at all.</p>

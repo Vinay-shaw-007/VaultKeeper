@@ -71,6 +71,13 @@ Eight things learned walking it that contradict the obvious assumption:
   of the PIN screen. `FLAG_SECURE` still works on device (verified with `adb screencap`),
   so nothing is broken — but do not read a readable screenshot in Play's tooling as a bug.
 
+**What Google Play delivers is not quite what was uploaded.** Its "Automatic protection: installer check"
+is on for both versions, and the delivered app holds a fourth permission,
+`com.android.vending.CHECK_LICENSE`, that is in no build made here. Seen on 2026-12-28 in the bundle
+explorer and on the phone's 1.0. The store text and the policy say four for that reason. Google also
+writes that the check now and then needs a connection if the Play Store has been offline for long. Its
+switch is in the Console under Protected with Play, then Automatic protection.
+
 **An email list is editable without a new release**, exactly like a Google Group, so the
 Group only matters if someone else should manage membership. Adding testers later needs
 no re-review. **India being the only country is a real recruiting constraint**: a tester

@@ -32,12 +32,12 @@ This is the line that appears under the icon in search results and it is doing t
 heaviest lifting in the listing. It leads with the permission claim because that is
 the one thing here no cloud competitor can copy.
 
-## Full description — 3,988 characters
+## Full description — 3,987 characters
 
 ```
 VaultKeeper keeps your passwords on your phone and nowhere else.
 
-Most password managers ask you to trust a company with every credential you own. VaultKeeper asks you to trust very little, because it cannot send your data anywhere: the app does not request Android's INTERNET permission. You can check that yourself before installing — the permission list is three entries long, and none of them can reach a network.
+Most password managers ask you to trust a company with every credential you own. VaultKeeper asks you to trust very little, because it cannot send your data anywhere: the app does not request Android's INTERNET permission. You can check that yourself before installing — the permission list is four entries long, and none of them can reach a network.
 
 No account. No sign-up. No sync server. No subscription.
 
