@@ -99,4 +99,22 @@ internal data class ExportedCredential(
     val createdAt: Long,
     @SerialName("updated_at")
     val updatedAt: Long,
+    /** Optional for the same reason as [group]. */
+    val links: List<ExportedLink> = emptyList(),
+)
+
+/**
+ * An app or website this login is remembered for.
+ *
+ * Unlike a group's id these mean the same on every phone: an app keeps its package name and its
+ * developer's certificate wherever it is installed. So they are carried as they are.
+ */
+@Serializable
+internal data class ExportedLink(
+    @SerialName("package_name")
+    val packageName: String,
+    val certificate: String,
+    @SerialName("web_host")
+    val webHost: String,
+    val label: String,
 )

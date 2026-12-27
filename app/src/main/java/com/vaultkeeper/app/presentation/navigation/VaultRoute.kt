@@ -48,6 +48,12 @@ object VaultRoute {
      */
     const val GROUPS: String = "groups"
 
+    /** Moving in from another password manager. Behind the unlock because it writes to the vault. */
+    const val IMPORT_CSV: String = "import_csv"
+
+    /** Filling in other apps: switching it on, in Android and in Chrome, and what it offers. */
+    const val AUTOFILL: String = "autofill"
+
     /** Change the PIN, when to lock, the privacy policy and the licences. */
     const val SETTINGS: String = "settings"
 

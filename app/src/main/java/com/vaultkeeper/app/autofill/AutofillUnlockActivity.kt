@@ -4,7 +4,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.IntentSender
-import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -19,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.IntentCompat
 import androidx.fragment.app.FragmentActivity
+import com.vaultkeeper.app.domain.autofill.AppSigners
 import com.vaultkeeper.app.domain.autofill.AutofillTarget
 import com.vaultkeeper.app.domain.autofill.BrowserVerifier
 import com.vaultkeeper.app.domain.model.Credential
@@ -55,6 +55,9 @@ class AutofillUnlockActivity : FragmentActivity() {
     @Inject
     lateinit var browsers: BrowserVerifier
 
+    @Inject
+    lateinit var signers: AppSigners
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -79,7 +82,7 @@ class AutofillUnlockActivity : FragmentActivity() {
         // unlocked vault is about to be listed without asking for anything.
         autoLock.lockIfExpired()
 
-        val target = AutofillTarget.identify(form.packageName, form.claimedDomain, browsers)
+        val target = AutofillTarget.identify(form.packageName, form.claimedDomain, browsers, signers)
         val appName = labelOf(form.packageName)
 
         enableEdgeToEdge()
@@ -120,18 +123,6 @@ class AutofillUnlockActivity : FragmentActivity() {
         }
         setResult(RESULT_OK, result)
         finish()
-    }
-
-    /**
-     * The name of the asking app, as its icon is labelled, or null if it cannot be seen.
-     *
-     * Android hides most other apps from this one. It makes an exception for an app that is waiting
-     * for this activity's result, which is the only app this is ever asked about.
-     */
-    private fun labelOf(packageName: String): String? = try {
-        packageManager.getApplicationInfo(packageName, 0).loadLabel(packageManager).toString()
-    } catch (_: PackageManager.NameNotFoundException) {
-        null
     }
 
     companion object {

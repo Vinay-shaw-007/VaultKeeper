@@ -1,10 +1,13 @@
 package com.vaultkeeper.app.data.repository
 
+import com.vaultkeeper.app.data.local.AutofillLinkEntity
 import com.vaultkeeper.app.data.local.CredentialEntity
 import com.vaultkeeper.app.data.local.CredentialSummaryWithGroup
 import com.vaultkeeper.app.data.local.CredentialWithGroup
 import com.vaultkeeper.app.data.local.GroupEntity
 import com.vaultkeeper.app.data.local.GroupWithCount
+import com.vaultkeeper.app.data.local.NewCredentialRow
+import com.vaultkeeper.app.domain.autofill.AutofillLink
 import com.vaultkeeper.app.domain.model.Credential
 import com.vaultkeeper.app.domain.model.CredentialGroup
 import com.vaultkeeper.app.domain.model.CredentialSummary
@@ -65,6 +68,7 @@ internal fun CredentialWithGroup.toDomain(keystore: KeystoreManager): StoredCred
             group = group?.toDomain(),
             createdAtEpochMillis = credential.createdAt,
             updatedAtEpochMillis = credential.updatedAt,
+            links = links.map { it.toDomain() },
         ),
     )
 }
@@ -103,6 +107,21 @@ internal fun Credential.toEntity(keystore: KeystoreManager): CredentialEntity = 
     groupId = group?.id?.takeIf { it != CredentialGroup.NO_ID },
     createdAt = createdAtEpochMillis,
     updatedAt = updatedAtEpochMillis,
+)
+
+/** A row to insert, with its links. The id the links belong to is filled in by the DAO. */
+internal fun Credential.toNewRow(keystore: KeystoreManager): NewCredentialRow =
+    NewCredentialRow(toEntity(keystore), links.map { it.toEntity(Credential.NO_ID) })
+
+internal fun AutofillLinkEntity.toDomain(): AutofillLink =
+    AutofillLink(packageName = packageName, certificate = certificate, webHost = webHost, label = label)
+
+internal fun AutofillLink.toEntity(credentialId: Long): AutofillLinkEntity = AutofillLinkEntity(
+    credentialId = credentialId,
+    packageName = packageName,
+    certificate = certificate,
+    webHost = webHost,
+    label = label,
 )
 
 /** Groups carry nothing secret, so their mapping is a rename and nothing else. */

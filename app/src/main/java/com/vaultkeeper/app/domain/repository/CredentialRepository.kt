@@ -57,8 +57,12 @@ interface CredentialRepository {
      * transaction: an import either arrives whole or not at all, instead of leaving half a vault
      * behind when the process dies partway. Ids on the incoming models are ignored -- the database
      * assigns its own.
+     *
+     * [onSealed] is told how many are encrypted so far, from a background thread. A phone with a
+     * StrongBox chip manages about seven a second, so an import of a few hundred takes long enough
+     * that somebody watching needs to see it moving.
      */
-    suspend fun addAll(credentials: List<Credential>): Int
+    suspend fun addAll(credentials: List<Credential>, onSealed: (Int) -> Unit = {}): Int
 
     suspend fun update(credential: Credential)
     suspend fun delete(id: Long)

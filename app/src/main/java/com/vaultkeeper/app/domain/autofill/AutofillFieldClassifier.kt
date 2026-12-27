@@ -61,9 +61,21 @@ object AutofillFieldClassifier {
         const val EMAIL_ADDRESS = "emailAddress"
         const val PASSWORD = "password"
 
-        /** What a browser passes through from autocomplete="current-password" and friends. */
-        val WEB_USERNAME = setOf("username", "email")
-        val WEB_PASSWORD = setOf("current-password", "new-password")
+        /**
+         * What Android itself puts on a password box whose app gave it no hint, which is most of
+         * them. The constant for it is hidden, so there is nothing to compare this one with. Seen on
+         * Android 16. Without it such a box counted as hinted for something else, and those apps
+         * were never filled at all.
+         */
+        const val PASSWORD_AUTO = "passwordAuto"
+
+        /**
+         * Other spellings of the same two, in lower case. The ones with a dash are what a browser
+         * passes through from autocomplete="current-password" and friends. The "new" ones are how a
+         * Compose app marks the boxes for creating an account, which is where a login gets saved.
+         */
+        val ALSO_USERNAME = setOf("email", "newusername")
+        val ALSO_PASSWORD = setOf("current-password", "new-password", "newpassword")
     }
 
     fun classify(signals: FieldSignals): AutofillFieldKind {
@@ -83,13 +95,18 @@ object AutofillFieldClassifier {
         val normalised = hints.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
         if (normalised.isEmpty()) return null
 
-        if (normalised.any { it == Hints.PASSWORD.lowercase() || it in Hints.WEB_PASSWORD }) {
+        if (normalised.any {
+                it == Hints.PASSWORD.lowercase() ||
+                    it == Hints.PASSWORD_AUTO.lowercase() ||
+                    it in Hints.ALSO_PASSWORD
+            }
+        ) {
             return AutofillFieldKind.PASSWORD
         }
         if (normalised.any {
                 it == Hints.USERNAME.lowercase() ||
                     it == Hints.EMAIL_ADDRESS.lowercase() ||
-                    it in Hints.WEB_USERNAME
+                    it in Hints.ALSO_USERNAME
             }
         ) {
             return AutofillFieldKind.USERNAME

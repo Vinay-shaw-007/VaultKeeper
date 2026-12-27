@@ -76,6 +76,7 @@ import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 @Composable
 fun VaultBackupScreen(
     onBack: () -> Unit,
+    onImportCsv: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: VaultBackupViewModel = hiltViewModel(),
 ) {
@@ -199,6 +200,8 @@ fun VaultBackupScreen(
                         }
                     },
                 )
+
+                MoveInCard(enabled = !state.busy, onImportCsv = onImportCsv)
             }
         }
     }
@@ -324,7 +327,7 @@ private fun ImportCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Import from a file", style = MaterialTheme.typography.titleMedium)
+            Text("Import a VaultKeeper export", style = MaterialTheme.typography.titleMedium)
             Text(
                 text = "Adds the credentials in an export file to this vault. Nothing already " +
                     "here is changed or removed, so importing the same file twice leaves " +
@@ -373,6 +376,30 @@ private fun ImportCard(
                         Text("Import")
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoveInCard(enabled: Boolean, onImportCsv: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Import from another app", style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = "Brings in the CSV file that browsers and other password managers export.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(
+                onClick = onImportCsv,
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Import a CSV file…")
             }
         }
     }

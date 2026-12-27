@@ -2,7 +2,9 @@ package com.vaultkeeper.app.presentation.credential.detail
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.vaultkeeper.app.domain.autofill.AutofillLink
 import com.vaultkeeper.app.domain.model.CredentialSummary
+import com.vaultkeeper.app.domain.repository.AutofillLinkRepository
 import com.vaultkeeper.app.domain.repository.CredentialRepository
 import com.vaultkeeper.app.domain.usecase.RevealCredentialUseCase
 import com.vaultkeeper.app.security.SecureClipboard
@@ -34,6 +36,7 @@ class CredentialDetailViewModel @Inject constructor(
     private val repository: CredentialRepository,
     private val revealCredential: RevealCredentialUseCase,
     private val clipboard: SecureClipboard,
+    private val linkRepository: AutofillLinkRepository,
 ) : ViewModel() {
 
     private val credentialId = MutableStateFlow<Long?>(null)
@@ -58,11 +61,30 @@ class CredentialDetailViewModel @Inject constructor(
             initialValue = null,
         )
 
+    /** The apps and websites this login is remembered for. */
+    val links: StateFlow<List<AutofillLink>> = credentialId
+        .filterNotNull()
+        .flatMapLatest(linkRepository::observe)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(CACHE_TIMEOUT_MILLIS),
+            initialValue = emptyList(),
+        )
+
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
 
     fun load(id: Long?) {
         credentialId.value = id
+    }
+
+    /** No question first: picking the login there once more puts it back. */
+    fun forgetLink(link: AutofillLink) {
+        val id = credentialId.value ?: return
+        viewModelScope.launch {
+            linkRepository.remove(id, link)
+            _message.value = "No longer suggested in ${link.label}"
+        }
     }
 
     fun copyUsername() {

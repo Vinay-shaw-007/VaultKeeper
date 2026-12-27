@@ -26,6 +26,17 @@ data class AutofillTarget private constructor(
      * suggested for it. Plenty of honest apps end up here: any app with a web page inside it does.
      */
     val unverifiedDomain: String?,
+
+    /** Whether the app is a recognised browser, which says nothing by itself about who is asking. */
+    val isBrowser: Boolean,
+
+    /**
+     * Who signed the app, newest first, or empty if Android would not say.
+     *
+     * More than one when its developer has moved to a new key. Android checked the chain between
+     * them when the app was installed, so each is as good as the others.
+     */
+    val certificates: List<String>,
 ) {
     companion object {
         /** Works out who is asking. [claimedDomain] is whatever the app wrote into its own form. */
@@ -33,13 +44,16 @@ data class AutofillTarget private constructor(
             packageName: String,
             claimedDomain: String?,
             browsers: BrowserVerifier,
+            signers: AppSigners,
         ): AutofillTarget {
             val claim = claimedDomain?.trim()?.ifEmpty { null }
-            val trusted = claim != null && browsers.isTrustedBrowser(packageName)
+            val trusted = browsers.isTrustedBrowser(packageName)
             return AutofillTarget(
                 packageName = packageName,
                 webDomain = claim.takeIf { trusted },
                 unverifiedDomain = claim.takeUnless { trusted },
+                isBrowser = trusted,
+                certificates = signers.certificatesOf(packageName),
             )
         }
     }
@@ -48,4 +62,15 @@ data class AutofillTarget private constructor(
 /** Whether the app installed under a package name really is the browser of that name. */
 fun interface BrowserVerifier {
     fun isTrustedBrowser(packageName: String): Boolean
+}
+
+/**
+ * Reads who signed an installed app, newest certificate first.
+ *
+ * Each is the SHA-512 of the certificate in URL-safe Base64 with padding. The choice is Google's:
+ * it is how Chrome writes an app down when it exports passwords, so a login imported from there can
+ * be compared with an app on this phone.
+ */
+fun interface AppSigners {
+    fun certificatesOf(packageName: String): List<String>
 }

@@ -1,5 +1,6 @@
 package com.vaultkeeper.app.security.export
 
+import com.vaultkeeper.app.domain.autofill.AutofillLink
 import com.vaultkeeper.app.domain.export.ImportOutcome
 import com.vaultkeeper.app.domain.export.VaultExportCodec
 import com.vaultkeeper.app.domain.model.Credential
@@ -233,6 +234,7 @@ class AesGcmVaultExportCodec : VaultExportCodec {
         group = group?.name,
         createdAt = createdAtEpochMillis,
         updatedAt = updatedAtEpochMillis,
+        links = links.map { ExportedLink(it.packageName, it.certificate, it.webHost, it.label) },
     )
 
     // Id is left at NO_ID so the importing device assigns its own. See ExportPayload for why the
@@ -251,6 +253,7 @@ class AesGcmVaultExportCodec : VaultExportCodec {
         group = group?.let { CredentialGroup(name = it) },
         createdAtEpochMillis = createdAt,
         updatedAtEpochMillis = updatedAt,
+        links = links.map { AutofillLink(it.packageName, it.certificate, it.webHost, it.label) },
     )
 
     companion object {

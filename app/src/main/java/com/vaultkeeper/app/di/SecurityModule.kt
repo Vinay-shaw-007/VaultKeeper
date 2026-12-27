@@ -2,8 +2,15 @@ package com.vaultkeeper.app.di
 
 import android.content.Context
 import android.os.SystemClock
+import com.vaultkeeper.app.autofill.AutofillSettings
+import com.vaultkeeper.app.autofill.ChromeAutofill
+import com.vaultkeeper.app.autofill.InstalledAppSigners
+import com.vaultkeeper.app.autofill.InstalledChromeAutofill
+import com.vaultkeeper.app.autofill.PendingLogins
+import com.vaultkeeper.app.autofill.SharedPreferencesAutofillSettings
 import com.vaultkeeper.app.autofill.SignatureBrowserVerifier
 import com.vaultkeeper.app.data.local.VaultDatabase
+import com.vaultkeeper.app.domain.autofill.AppSigners
 import com.vaultkeeper.app.domain.autofill.BrowserVerifier
 import com.vaultkeeper.app.domain.export.DocumentStore
 import com.vaultkeeper.app.domain.export.VaultExportCodec
@@ -129,6 +136,26 @@ object SecurityModule {
     @Singleton
     fun provideBrowserVerifier(@ApplicationContext context: Context): BrowserVerifier =
         SignatureBrowserVerifier(context)
+
+    @Provides
+    @Singleton
+    fun provideAppSigners(@ApplicationContext context: Context): AppSigners =
+        InstalledAppSigners(context)
+
+    @Provides
+    @Singleton
+    fun provideAutofillSettings(@ApplicationContext context: Context): AutofillSettings =
+        SharedPreferencesAutofillSettings(context)
+
+    @Provides
+    @Singleton
+    fun provideChromeAutofill(@ApplicationContext context: Context): ChromeAutofill =
+        InstalledChromeAutofill(context, Dispatchers.IO)
+
+    @Provides
+    @Singleton
+    fun providePendingLogins(): PendingLogins =
+        PendingLogins(CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
     @Provides
     @Singleton

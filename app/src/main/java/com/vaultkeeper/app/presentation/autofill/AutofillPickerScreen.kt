@@ -4,15 +4,18 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -25,12 +28,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -40,6 +41,7 @@ import com.vaultkeeper.app.domain.autofill.AutofillTarget
 import com.vaultkeeper.app.domain.model.Credential
 import com.vaultkeeper.app.domain.model.CredentialSummary
 import com.vaultkeeper.app.presentation.components.LoadingCards
+import com.vaultkeeper.app.presentation.components.Notice
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 
 // LEARN: Drawn over somebody else's login form, so it starts by saying whose. That line is the
@@ -56,7 +58,7 @@ fun AutofillPickerScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
 
-    LaunchedEffect(target) { viewModel.load(target) }
+    LaunchedEffect(target) { viewModel.load(target, appName) }
     LaunchedEffect(Unit) { viewModel.picked.collect(onPicked) }
 
     PickerContent(
@@ -64,29 +66,11 @@ fun AutofillPickerScreen(
         destination = Destination.of(target, appName),
         onQueryChange = viewModel::onQueryChange,
         onShowAll = viewModel::onShowAll,
+        onRememberChange = viewModel::onRememberChange,
         onPick = viewModel::onPick,
         onCancel = onCancel,
         modifier = modifier,
     )
-}
-
-/** Who is about to be given a password, in words. */
-private data class Destination(val name: String, val detail: String?, val warning: String?) {
-    companion object {
-        fun of(target: AutofillTarget, appName: String?): Destination {
-            val app = appName ?: target.packageName
-            return when {
-                target.webDomain != null -> Destination(target.webDomain, "in $app", warning = null)
-                target.unverifiedDomain != null -> Destination(
-                    name = app,
-                    detail = target.packageName,
-                    warning = "This app says it is showing ${target.unverifiedDomain}. VaultKeeper " +
-                        "can't check that, because it doesn't recognise the app as a web browser.",
-                )
-                else -> Destination(app, target.packageName.takeIf { it != app }, warning = null)
-            }
-        }
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -96,6 +80,7 @@ private fun PickerContent(
     destination: Destination,
     onQueryChange: (String) -> Unit,
     onShowAll: () -> Unit,
+    onRememberChange: (Boolean) -> Unit,
     onPick: (CredentialSummary) -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
@@ -118,7 +103,7 @@ private fun PickerContent(
     ) { innerPadding ->
         if (!state.loaded) {
             Column(modifier = Modifier.padding(innerPadding)) {
-                DestinationHeader(destination, Modifier.padding(horizontal = 16.dp))
+                DestinationHeader(LEAD, destination, Modifier.padding(horizontal = 16.dp))
                 LoadingCards(lines = listOf(24.dp, 20.dp))
             }
             return@Scaffold
@@ -134,8 +119,7 @@ private fun PickerContent(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            item(key = "destination") { DestinationHeader(destination) }
-            destination.warning?.let { item(key = "warning") { Notice(it) } }
+            item(key = "destination") { DestinationHeader(LEAD, destination) }
 
             if (state.all.isEmpty()) {
                 item(key = "empty") {
@@ -167,6 +151,11 @@ private fun PickerContent(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
+                if (state.canRemember) {
+                    item(key = "remember") {
+                        RememberRow(state.remember, destination.name, onRememberChange)
+                    }
+                }
             }
 
             items(visible, key = { it.id }) { credential ->
@@ -183,22 +172,27 @@ private fun PickerContent(
     }
 }
 
+/**
+ * Whether the login that is picked next should be suggested here from now on.
+ *
+ * Only on the full list. A login picked from the matches is suggested already.
+ */
 @Composable
-private fun DestinationHeader(destination: Destination, modifier: Modifier = Modifier) {
-    Column(modifier = modifier.padding(bottom = 8.dp).semantics(mergeDescendants = true) { }) {
+private fun RememberRow(remember: Boolean, place: String, onChange: (Boolean) -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .toggleable(value = remember, role = Role.Checkbox, onValueChange = onChange),
+    ) {
+        // Null, so that the row is one thing to tap and one thing to announce.
+        Checkbox(checked = remember, onCheckedChange = null)
         Text(
-            text = "Signing in to",
+            text = "Suggest the login I pick for $place next time",
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 16.dp),
         )
-        Text(text = destination.name, style = MaterialTheme.typography.titleLarge)
-        destination.detail?.let {
-            Text(
-                text = it,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
     }
 }
 
@@ -231,21 +225,6 @@ private fun LoginRow(credential: CredentialSummary, enabled: Boolean, onClick: (
 }
 
 @Composable
-private fun Notice(text: String) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onErrorContainer,
-            modifier = Modifier.padding(16.dp),
-        )
-    }
-}
-
-@Composable
 private fun Message(text: String) {
     Text(
         text = text,
@@ -254,6 +233,8 @@ private fun Message(text: String) {
         modifier = Modifier.padding(vertical = 8.dp),
     )
 }
+
+private const val LEAD = "Signing in to"
 
 private val PREVIEW_LOGINS = listOf(
     CredentialSummary(id = 1, siteName = "GitHub", username = "alice@example.com"),
@@ -269,6 +250,7 @@ private fun PickerMatchedPreview() {
             destination = Destination("github.com", "in Chrome", warning = null),
             onQueryChange = {},
             onShowAll = {},
+            onRememberChange = {},
             onPick = {},
             onCancel = {},
         )
@@ -280,7 +262,7 @@ private fun PickerMatchedPreview() {
 private fun PickerUnmatchedPreview() {
     VaultKeeperTheme {
         PickerContent(
-            state = AutofillPickerState(loaded = true, all = PREVIEW_LOGINS),
+            state = AutofillPickerState(loaded = true, all = PREVIEW_LOGINS, canRemember = true),
             destination = Destination(
                 name = "Example Mail",
                 detail = "com.example.mail",
@@ -289,6 +271,7 @@ private fun PickerUnmatchedPreview() {
             ),
             onQueryChange = {},
             onShowAll = {},
+            onRememberChange = {},
             onPick = {},
             onCancel = {},
         )

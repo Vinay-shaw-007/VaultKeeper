@@ -25,4 +25,6 @@ class InMemoryDocumentStore : DocumentStore {
         failWith?.let { throw it }
         return files[uri]?.copyOf() ?: error("No such document: $uri")
     }
+
+    override fun delete(uri: String): Boolean = files.remove(uri) != null
 }

@@ -20,7 +20,11 @@ class LoginFormFinderTest {
     fun `an app's form is its first username box and its first password box`() {
         val form = find(username(1), FormField(2, AutofillFieldKind.IGNORED, null), password(3), password(4))
 
-        assertEquals(LoginFields(usernameId = 1, passwordId = 3, webDomain = null), form)
+        // The second password box is where a new password is confirmed. It is watched, never filled.
+        assertEquals(
+            LoginFields(usernameId = 1, passwordId = 3, webDomain = null, otherPasswordIds = listOf(4)),
+            form,
+        )
     }
 
     @Test

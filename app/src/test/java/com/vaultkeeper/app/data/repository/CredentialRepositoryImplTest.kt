@@ -4,6 +4,7 @@ import com.vaultkeeper.app.data.local.FakeCredentialDao
 import com.vaultkeeper.app.data.local.FakeVaultTables
 import com.vaultkeeper.app.data.local.OpenVault
 import com.vaultkeeper.app.data.local.VaultConnection
+import com.vaultkeeper.app.domain.autofill.AutofillLink
 import com.vaultkeeper.app.domain.model.Credential
 import com.vaultkeeper.app.domain.model.StoredCredential
 import com.vaultkeeper.app.security.EncryptedPayload
@@ -137,6 +138,31 @@ class CredentialRepositoryImplTest {
         // The username is shared by both rows and both urls end in example.com, so both match.
         assertEquals(2, repository.search("example.com").first().size)
         assertEquals(0, repository.search("nothing").first().size)
+    }
+
+    @Test
+    fun `links go in with their credential and an update leaves them alone`() = runTest {
+        val link = AutofillLink("com.app", "certificate", webHost = "", label = "App")
+        repository.addAll(listOf(credential(siteName = "Other"), credential().copy(links = listOf(link))))
+        val id = dao.rows.value.last().id
+
+        // The id is only known once the row exists, so this is what the DAO has to put right.
+        assertEquals(listOf(id), dao.links.map { it.credentialId })
+
+        repository.update(credential(id = id, password = "changed"))
+
+        val stored = repository.getById(id) as StoredCredential.Readable
+        assertEquals("changed", stored.credential.password)
+        assertEquals(listOf(link), stored.credential.links)
+    }
+
+    @Test
+    fun `adding many reports each one`() = runTest {
+        val seen = mutableListOf<Int>()
+
+        repository.addAll(List(3) { credential(siteName = "Site $it") }) { seen += it }
+
+        assertEquals(listOf(1, 2, 3), seen)
     }
 
     @Test

@@ -76,7 +76,7 @@ class VaultConnectionInstrumentedTest {
     fun rowsWrittenBeforeALockAreReadAfterTheNextUnlock() = runBlocking {
         repeat(20) { round ->
             session.unlock(PASSPHRASE)
-            vault.use { it.credentialDao().insert(credential("Round $round")) }
+            vault.use { it.credentialDao().insertAll(listOf(credential("Round $round"))) }
             session.lock()
         }
 
@@ -99,7 +99,7 @@ class VaultConnectionInstrumentedTest {
         assertNull("a lock is not an empty vault", withTimeoutOrNull(300) { sizes.receive() })
 
         session.unlock(PASSPHRASE)
-        vault.use { it.credentialDao().insert(credential("GitHub")) }
+        vault.use { it.credentialDao().insertAll(listOf(credential("GitHub"))) }
         withTimeout(5_000) { sizes.consumeAsFlow().first { it == 1 } }
 
         // The collector is still the one started before the first unlock.
@@ -111,8 +111,7 @@ class VaultConnectionInstrumentedTest {
         session.unlock(PASSPHRASE)
         val groupId = vault.use { it.groupDao().insert(GroupEntity(name = "Work", createdAt = 1)) }
         vault.use {
-            it.credentialDao().insert(credential("Jira", groupId))
-            it.credentialDao().insert(credential("Netflix"))
+            it.credentialDao().insertAll(listOf(credential("Jira", groupId), credential("Netflix")))
         }
 
         // The search joins credential_groups, which has columns of the same names, so this is where

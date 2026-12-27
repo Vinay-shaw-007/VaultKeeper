@@ -1,6 +1,10 @@
 package com.vaultkeeper.app.autofill
 
+import android.app.PendingIntent
+import android.content.Intent
 import android.os.CancellationSignal
+import android.os.Handler
+import android.os.Looper
 import android.service.autofill.AutofillService
 import android.service.autofill.FillCallback
 import android.service.autofill.FillRequest
@@ -26,6 +30,10 @@ import javax.inject.Inject
 // vault, and there is nothing in its answer for the asking app to learn from. See
 // AutofillResponseBuilder for what used to be in it.
 //
+// **Saving works the same way round.** Android asks the user in its own words, and only a yes brings
+// the login here. It is not stored from here either: it goes to AutofillSaveActivity, which unlocks
+// the vault and shows it to be checked first.
+//
 // **Nothing is filled without a tap.** Every login is a row the user chooses. That is not a UX
 // preference, it is the mitigation standing in for the app-to-domain verification this app cannot
 // perform -- see AutofillMatching for why having no INTERNET permission rules that out.
@@ -40,6 +48,12 @@ class VaultAutofillService : AutofillService() {
 
     @Inject
     lateinit var autoLock: AutoLock
+
+    @Inject
+    lateinit var settings: AutofillSettings
+
+    @Inject
+    lateinit var pendingLogins: PendingLogins
 
     private val parser = AutofillStructureParser()
 
@@ -66,18 +80,47 @@ class VaultAutofillService : AutofillService() {
         }
 
         val label = if (session.isUnlocked) "Choose a login" else "Unlock vault"
-        callback.onSuccess(AutofillResponseBuilder.offer(this, form, label))
+        callback.onSuccess(AutofillResponseBuilder.offer(this, form, label, settings.offerToSave))
+    }
+
+    /** The user has said yes to Android's own "Save to VaultKeeper?". */
+    override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
+        val form = parser.parseFilled(request.fillContexts.map { it.structure })
+        if (form == null || form.packageName == packageName || !pinManager.isPinSet()) {
+            // Written to the system log and shown to nobody, so it must not say what was typed.
+            callback.onFailure("There was no login to save.")
+            return
+        }
+        val token = pendingLogins.hold(form)
+        // Immutable, unlike the one for filling: nobody has anything to add to it.
+        val sender = PendingIntent.getActivity(
+            this, 0, AutofillSaveActivity.intent(this, token), PendingIntent.FLAG_IMMUTABLE,
+        ).intentSender
+        callback.onSuccess(sender)
+        openIfNobodyDoes(token)
     }
 
     /**
-     * onSaveRequest is required by the base class and deliberately declines every request.
+     * Opens the screen from here if a second later it has not been.
      *
-     * The response this service builds carries no SaveInfo, so the framework never offers to save
-     * and this is only reachable if that changes. Failing loudly rather than pretending to succeed
-     * is the safer half-built state: a silent onSuccess() would tell the user their new password
-     * had been stored when nothing was written. See CLAUDE.md for what saving still needs.
+     * Android passes the sender to the login screen of the other app to be launched from there. A
+     * login screen closes as soon as it has done its job, and once it has been cleared from memory
+     * the request goes nowhere, without an error: the user has tapped Save and nothing happens. It
+     * takes no more than thinking about the question for ten seconds.
+     *
+     * A service bound for autofill is allowed to open a screen from the background.
      */
-    override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
-        callback.onFailure("Saving from autofill is not available yet.")
+    private fun openIfNobodyDoes(token: String) {
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (pendingLogins.isHeld(token) && !AutofillSaveActivity.isStarted(this, token)) {
+                startActivity(
+                    AutofillSaveActivity.intent(this, token).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+        }, LAUNCH_GRACE_MILLIS)
+    }
+
+    private companion object {
+        const val LAUNCH_GRACE_MILLIS = 1_000L
     }
 }

@@ -2,6 +2,7 @@ package com.vaultkeeper.app.di
 
 import com.vaultkeeper.app.domain.export.DocumentStore
 import com.vaultkeeper.app.domain.export.VaultExportCodec
+import com.vaultkeeper.app.domain.repository.AutofillLinkRepository
 import com.vaultkeeper.app.domain.repository.CredentialRepository
 import com.vaultkeeper.app.domain.repository.GroupRepository
 import com.vaultkeeper.app.domain.usecase.AddCredentialUseCase
@@ -13,6 +14,7 @@ import com.vaultkeeper.app.domain.usecase.FindAutofillCredentialsUseCase
 import com.vaultkeeper.app.domain.usecase.FindDuplicateCredentialsUseCase
 import com.vaultkeeper.app.domain.usecase.GetCredentialGroupsUseCase
 import com.vaultkeeper.app.domain.usecase.GetCredentialsUseCase
+import com.vaultkeeper.app.domain.usecase.ImportPasswordCsvUseCase
 import com.vaultkeeper.app.domain.usecase.ImportVaultUseCase
 import com.vaultkeeper.app.domain.usecase.RenameGroupUseCase
 import com.vaultkeeper.app.domain.usecase.RevealCredentialUseCase
@@ -72,7 +74,8 @@ object DomainModule {
     @Provides
     fun provideFindAutofillCredentialsUseCase(
         repository: CredentialRepository,
-    ): FindAutofillCredentialsUseCase = FindAutofillCredentialsUseCase(repository)
+        links: AutofillLinkRepository,
+    ): FindAutofillCredentialsUseCase = FindAutofillCredentialsUseCase(repository, links)
 
     @Provides
     fun provideDeleteCredentialUseCase(repository: CredentialRepository): DeleteCredentialUseCase =
@@ -86,9 +89,9 @@ object DomainModule {
     fun provideSearchCredentialsUseCase(repository: CredentialRepository): SearchCredentialsUseCase =
         SearchCredentialsUseCase(repository)
 
-    // These two take a dispatcher where the other five do not, because they are the only use-cases
-    // that do heavy work: 600,000 rounds of PBKDF2 plus file I/O, neither of which may run on the
-    // main thread. Passing it in rather than referencing Dispatchers.Default inside is what lets
+    // These three take a dispatcher where the others do not, because they are the only use-cases
+    // that do heavy work: file I/O, and for two of them 600,000 rounds of PBKDF2, neither of which
+    // may run on the main thread. Passing it in rather than referencing Dispatchers.Default inside is what lets
     // VaultBackupViewModelTest drive the whole flow on one test scheduler.
     @Provides
     fun provideExportVaultUseCase(
@@ -107,4 +110,12 @@ object DomainModule {
         documentStore: DocumentStore,
     ): ImportVaultUseCase =
         ImportVaultUseCase(repository, groupRepository, codec, documentStore, Dispatchers.Default)
+
+    @Provides
+    fun provideImportPasswordCsvUseCase(
+        repository: CredentialRepository,
+        groupRepository: GroupRepository,
+        documentStore: DocumentStore,
+    ): ImportPasswordCsvUseCase =
+        ImportPasswordCsvUseCase(repository, groupRepository, documentStore, Dispatchers.Default)
 }

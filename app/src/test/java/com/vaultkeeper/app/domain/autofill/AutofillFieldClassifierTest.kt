@@ -60,6 +60,30 @@ class AutofillFieldClassifierTest {
     }
 
     @Test
+    fun `a password box the app gave no hint is one all the same`() {
+        // The hint Android adds by itself. Taking it for a hint about something else meant that
+        // apps which say nothing about their boxes were never filled.
+        assertEquals(
+            AutofillFieldKind.PASSWORD,
+            AutofillFieldClassifier.classify(
+                FieldSignals(autofillHints = listOf("passwordAuto"), isPasswordInputType = true),
+            ),
+        )
+    }
+
+    @Test
+    fun `the boxes for creating an account count`() {
+        assertEquals(
+            AutofillFieldKind.USERNAME,
+            AutofillFieldClassifier.classify(FieldSignals(autofillHints = listOf("newUsername"))),
+        )
+        assertEquals(
+            AutofillFieldKind.PASSWORD,
+            AutofillFieldClassifier.classify(FieldSignals(autofillHints = listOf("newPassword"))),
+        )
+    }
+
+    @Test
     fun `a field hinted both ways is a password`() {
         assertEquals(
             AutofillFieldKind.PASSWORD,

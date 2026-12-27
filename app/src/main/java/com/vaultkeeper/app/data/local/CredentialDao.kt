@@ -2,6 +2,7 @@ package com.vaultkeeper.app.data.local
 
 import androidx.room.Dao
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
@@ -95,16 +96,23 @@ interface CredentialDao {
     suspend fun getAll(): List<CredentialWithGroup>
 
     @Insert
-    suspend fun insert(entity: CredentialEntity): Long
+    suspend fun insertAll(entities: List<CredentialEntity>): List<Long>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertLinks(links: List<AutofillLinkEntity>)
 
     /**
-     * Bulk insert for import.
+     * Adds credentials and the places they are remembered for, all of them or none.
      *
-     * Room runs a single @Insert of a list inside one transaction, which is the property that
-     * matters here: an interrupted import leaves the vault untouched rather than half-filled.
+     * One transaction, so an interrupted import leaves the vault untouched and not half-filled. The
+     * credential_id on the links coming in is ignored: it is only known once the row exists.
      */
-    @Insert
-    suspend fun insertAll(entities: List<CredentialEntity>): List<Long>
+    @Transaction
+    suspend fun insertWithLinks(rows: List<NewCredentialRow>): List<Long> {
+        val ids = insertAll(rows.map { it.credential })
+        insertLinks(rows.zip(ids).flatMap { (row, id) -> row.links.map { it.copy(credentialId = id) } })
+        return ids
+    }
 
     @Update
     suspend fun update(entity: CredentialEntity)
@@ -112,3 +120,6 @@ interface CredentialDao {
     @Query("DELETE FROM credentials WHERE id = :id")
     suspend fun deleteById(id: Long)
 }
+
+/** A credential on its way in, with the places it is already remembered for. */
+class NewCredentialRow(val credential: CredentialEntity, val links: List<AutofillLinkEntity>)

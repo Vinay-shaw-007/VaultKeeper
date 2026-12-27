@@ -36,20 +36,28 @@ build needs `versionCode = 2`, then 3.
 - Duplicate detection on save, with an explanation of *why* two entries matched
 - A password generator (16 characters from a 90-character alphabet — 103 bits)
 - Encrypted export and import, for moving a vault to a new phone
+- Import from another password manager's CSV file: Chrome, Firefox, Bitwarden, LastPass, 1Password,
+  KeePassXC, Dashlane, Proton Pass and Apple Passwords. Logins already in the vault are skipped, what
+  could not be kept is counted, and the unencrypted file can be deleted from the same screen
 - App lock: PIN or Class 3 fingerprint, locking itself when the app leaves the screen: at
   once, or after 1, 5 or 15 minutes. The PIN can be changed in Settings. Five wrong PINs start a wait that grows from 30 seconds to an hour, and restarting
   the app or the phone does not shorten it
 - A five-page first-run introduction
 - An autofill service that fills logins in other apps, behind the same lock. You pick the
-  login inside VaultKeeper, so the other app only ever learns the one you chose
+  login inside VaultKeeper, so the other app only ever learns the one you chose. It can remember
+  that choice and suggest the same login there next time
+- Saving a new login from another app or a web page. Android asks, and VaultKeeper shows it to you
+  to check before anything is stored
 
-Two limits on the autofill worth stating plainly. **Chrome does not ask other
+One limit on the autofill worth stating plainly. **Chrome does not ask other
 password managers until it is told to**: choose "Autofill using another service" in
 Chrome's own settings, and VaultKeeper fills web pages there too. Chrome 135 and later
-have that setting, and it is off by default. And the service **fills but does
-not save**: the response carries no `SaveInfo`, so Android never offers to store a
-new login, because doing it properly means moving a plaintext password through an
-`Intent` and that deserves its own design pass rather than a quiet shortcut.
+have that setting, and it is off by default. The Autofill screen reads it and opens the
+right page in Chrome.
+
+A password being saved never travels in an `Intent`, which the system is free to write
+down. It waits in this app's memory for at most a minute, and the `Intent` carries a
+random token.
 
 ## How it is protected
 
@@ -144,12 +152,14 @@ no source at all. That is also why the third permission above is prefixed
 `com.vinayshaw.vaultkeeper` while every class is still `com.vaultkeeper.app`.
 
 ```
-domain/        models, repository interfaces, use-cases, export and autofill contracts
-data/          Room entity, DAO, database, repository implementation
-presentation/  navigation, lock, credential list/form/detail, backup, groups, settings,
-               onboarding
+domain/        models, repository interfaces, use-cases, CSV reading, export and autofill
+               contracts
+data/          Room entities, DAOs, database and its migrations, repository implementations
+presentation/  navigation, lock, credential list/form/detail, backup, CSV import, groups,
+               settings, autofill, onboarding
 security/      Keystore, passphrase wrapping, PIN, biometrics, clipboard, export codec
-autofill/      the autofill service, its unlock activity, structure parsing, browser checks
+autofill/      the autofill service, its unlock and save activities, structure parsing, browser
+               and app checks
 di/            Hilt modules
 ```
 

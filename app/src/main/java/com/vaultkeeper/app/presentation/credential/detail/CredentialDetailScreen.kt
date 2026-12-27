@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -24,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -34,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vaultkeeper.app.R
+import com.vaultkeeper.app.domain.autofill.AutofillLink
 import com.vaultkeeper.app.domain.model.CredentialSummary
 import com.vaultkeeper.app.presentation.components.LoadingFields
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
@@ -53,6 +57,7 @@ fun CredentialDetailScreen(
 ) {
     val credential by viewModel.credential.collectAsStateWithLifecycle()
     val loaded by viewModel.loaded.collectAsStateWithLifecycle()
+    val links by viewModel.links.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -106,6 +111,8 @@ fun CredentialDetailScreen(
         } else {
             CredentialDetailContent(
                 credential = current,
+                links = links,
+                onForgetLink = viewModel::forgetLink,
                 readPassword = viewModel::readPassword,
                 onCopyUsername = viewModel::copyUsername,
                 onCopyPassword = viewModel::copyPassword,
@@ -118,6 +125,8 @@ fun CredentialDetailScreen(
 @Composable
 private fun CredentialDetailContent(
     credential: CredentialSummary,
+    links: List<AutofillLink>,
+    onForgetLink: (AutofillLink) -> Unit,
     readPassword: suspend () -> String?,
     onCopyUsername: () -> Unit,
     onCopyPassword: () -> Unit,
@@ -136,6 +145,7 @@ private fun CredentialDetailContent(
     Column(
         modifier = modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
@@ -200,6 +210,8 @@ private fun CredentialDetailContent(
             Text(text = "Copy password", modifier = Modifier.padding(start = 8.dp))
         }
 
+        if (links.isNotEmpty()) RememberedFor(links, onForgetLink)
+
         Text(
             text = "Updated " + DateUtils.getRelativeTimeSpanString(
                 credential.updatedAtEpochMillis,
@@ -209,6 +221,41 @@ private fun CredentialDetailContent(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+/** Where autofill suggests this login because it was picked or saved there. */
+@Composable
+private fun RememberedFor(links: List<AutofillLink>, onForget: (AutofillLink) -> Unit) {
+    Column {
+        Text(
+            text = "Suggested in",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        links.forEach { link ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = link.label, style = MaterialTheme.typography.bodyLarge)
+                    val address = listOf(link.packageName, link.webHost)
+                        .filter { it.isNotEmpty() && it != link.label }
+                        .joinToString("  ·  ")
+                    if (address.isNotEmpty()) {
+                        Text(
+                            text = address,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                IconButton(onClick = { onForget(link) }) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_close),
+                        contentDescription = "Stop suggesting in ${link.label}",
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -251,6 +298,8 @@ private fun CredentialDetailContentPreview() {
                 username = "vinay@example.com",
                 updatedAtEpochMillis = System.currentTimeMillis() - DateUtils.HOUR_IN_MILLIS,
             ),
+            links = listOf(AutofillLink("com.example.git", "certificate", webHost = "", label = "Git Client")),
+            onForgetLink = {},
             readPassword = { "s3cr3t-p4ssw0rd" },
             onCopyUsername = {},
             onCopyPassword = {},

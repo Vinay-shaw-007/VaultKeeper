@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application
-        android:label="Autofill Test Harness"
+        android:label="${harnessLabel}"
         android:theme="@android:style/Theme.Material.Light">
         <activity
-            android:name=".LoginActivity"
+            android:name="com.github.testharness.LoginActivity"
             android:exported="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>

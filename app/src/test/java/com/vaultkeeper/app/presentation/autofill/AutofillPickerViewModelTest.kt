@@ -1,8 +1,10 @@
 package com.vaultkeeper.app.presentation.autofill
 
+import com.vaultkeeper.app.domain.autofill.AutofillLink
 import com.vaultkeeper.app.domain.autofill.AutofillTarget
 import com.vaultkeeper.app.domain.model.Credential
 import com.vaultkeeper.app.domain.model.CredentialGroup
+import com.vaultkeeper.app.domain.repository.FakeAutofillLinkRepository
 import com.vaultkeeper.app.domain.repository.FakeCredentialRepository
 import com.vaultkeeper.app.domain.usecase.FindAutofillCredentialsUseCase
 import com.vaultkeeper.app.domain.usecase.RevealCredentialUseCase
@@ -41,16 +43,27 @@ class AutofillPickerViewModelTest {
         )
     }
 
+    private val links = FakeAutofillLinkRepository()
+
     @Before
     fun setUp() = Dispatchers.setMain(dispatcher)
 
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun viewModel(packageName: String = "com.github.android") = AutofillPickerViewModel(
-        FindAutofillCredentialsUseCase(repository),
+    private fun viewModel(
+        packageName: String = "com.github.android",
+        browser: Boolean = false,
+    ) = AutofillPickerViewModel(
+        FindAutofillCredentialsUseCase(repository, links),
         RevealCredentialUseCase(repository),
-    ).apply { load(AutofillTarget.identify(packageName, claimedDomain = null, browsers = { false })) }
+        links,
+    ).apply {
+        load(
+            AutofillTarget.identify(packageName, claimedDomain = null, browsers = { browser }) { listOf("signer") },
+            appName = "Some app",
+        )
+    }
 
     private val AutofillPickerViewModel.ids get() = state.value.visible.map { it.id }
 
@@ -106,6 +119,72 @@ class AutofillPickerViewModelTest {
     }
 
     @Test
+    fun `a login picked from the full list is a match the next time`() = runTest(dispatcher) {
+        val first = viewModel("com.unknown.app")
+        runCurrent()
+        assertTrue(first.state.value.canRemember)
+        first.onPick(first.state.value.all.single { it.id == 2L })
+        runCurrent()
+
+        val second = viewModel("com.unknown.app")
+        runCurrent()
+
+        assertEquals(listOf(2L), second.ids)
+        assertEquals("Some app", links.stored.value.single().second.label)
+    }
+
+    @Test
+    fun `nothing is remembered when the box is unticked`() = runTest(dispatcher) {
+        val viewModel = viewModel("com.unknown.app")
+        runCurrent()
+
+        viewModel.onRememberChange(false)
+        viewModel.onPick(viewModel.state.value.all.first())
+        runCurrent()
+
+        assertTrue(links.stored.value.isEmpty())
+    }
+
+    @Test
+    fun `nothing is remembered for a login that matched already`() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        runCurrent()
+
+        viewModel.onPick(viewModel.state.value.visible.single())
+        runCurrent()
+
+        assertTrue(links.stored.value.isEmpty())
+    }
+
+    @Test
+    fun `a login saved while the app was hidden is tied to it the first time it is picked`() =
+        runTest(dispatcher) {
+            links.add(2, AutofillLink("com.unknown.app", certificate = "", webHost = "", label = "com.unknown.app"))
+            val viewModel = viewModel("com.unknown.app")
+            runCurrent()
+            assertEquals(listOf(2L), viewModel.ids)
+
+            viewModel.onPick(viewModel.state.value.visible.single())
+            runCurrent()
+
+            assertEquals(
+                setOf(2L to AutofillLink("com.unknown.app", "signer", webHost = "", label = "Some app")),
+                links.stored.value,
+            )
+        }
+
+    @Test
+    fun `a browser with no site on the screen is not offered to be remembered`() = runTest(dispatcher) {
+        val viewModel = viewModel("com.unknown.app", browser = true)
+        runCurrent()
+
+        assertFalse(viewModel.state.value.canRemember)
+        viewModel.onPick(viewModel.state.value.all.first())
+        runCurrent()
+        assertTrue(links.stored.value.isEmpty())
+    }
+
+    @Test
     fun `a login that cannot be read is named and the list stays open`() = runTest(dispatcher) {
         repository.unreadable += 1
         val viewModel = viewModel()
@@ -117,6 +196,7 @@ class AutofillPickerViewModelTest {
         runCurrent()
 
         assertTrue(picked.isEmpty())
+        assertTrue(links.stored.value.isEmpty())
         assertEquals("GitHub (alice)", viewModel.state.value.unreadable)
         assertFalse(viewModel.state.value.opening)
     }

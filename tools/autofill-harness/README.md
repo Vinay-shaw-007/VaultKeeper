@@ -1,6 +1,6 @@
 # Autofill test harness
 
-A throwaway app whose only purpose is to be *filled by* VaultKeeper. It is not part of the app
+A throwaway app whose only purpose is to be *filled by* VaultKeeper, and to give it logins to save. It is not part of the app
 build — `settings.gradle.kts` at the repository root does not include it, and nothing here ships.
 
 ## Why it has to exist
@@ -28,6 +28,26 @@ rather than just the filling.
 The form is two `EditText`s built in code, with `AUTOFILL_HINT_USERNAME` and
 `AUTOFILL_HINT_PASSWORD` set explicitly, so the classifier's strongest signal is exercised. There
 are no layout or theme resources to get wrong, and nothing is ever submitted anywhere.
+
+Signing in closes the screen, which is what makes Android ask about saving. Other kinds of login are
+chosen with an extra, because each of them reaches the service differently:
+
+```
+adb shell am start -f 0x10008000 -n com.github.testharness/com.github.testharness.LoginActivity --es form <kind>
+```
+
+| `form` | What it is |
+| --- | --- |
+| none | Username and password, then the screen closes |
+| `swap` | The same, but the form is replaced and the screen stays |
+| `steps` | Username on one page, password on the next |
+| `change` | A change of password: old, new and new again, with **no hints** and no username |
+
+The last one found a real fault. Android marks a password box its app gave no hint with one of its
+own, `passwordAuto`, and VaultKeeper took that for a hint about something else.
+
+`-PharnessId=net.one97.testbank` builds the same app as "Test Bank", whose package name leads to no
+website. That is the case where nothing matches and the choice has to be remembered.
 
 ## Running it
 
@@ -61,3 +81,8 @@ headed by this app's name, with `GitHub` in it → tapping that fills both field
 With the vault **already unlocked**: the row reads `Choose a login` and the list opens directly.
 
 In both cases only the matching credential is listed, with the rest behind `Show all logins`.
+
+Typing a login that is not in the vault and tapping `Sign in` brings up Android's question. `Save`
+opens VaultKeeper, locked if it was locked, with the boxes filled in. Try it once after waiting ten
+seconds or more: by then Android has cleared this app away and no longer opens the screen itself.
+Signing in with a login VaultKeeper has just filled must *not* ask.

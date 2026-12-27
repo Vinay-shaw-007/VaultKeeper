@@ -1,11 +1,15 @@
 package com.vaultkeeper.app.presentation.credential.form
 
+import com.vaultkeeper.app.domain.autofill.AutofillLink
+import com.vaultkeeper.app.domain.autofill.AutofillTarget
 import com.vaultkeeper.app.domain.model.Credential
 import com.vaultkeeper.app.domain.model.CredentialField
 import com.vaultkeeper.app.domain.model.CredentialGroup
+import com.vaultkeeper.app.domain.repository.FakeAutofillLinkRepository
 import com.vaultkeeper.app.domain.repository.FakeCredentialRepository
 import com.vaultkeeper.app.domain.repository.FakeGroupRepository
 import com.vaultkeeper.app.domain.usecase.AddCredentialUseCase
+import com.vaultkeeper.app.domain.usecase.FindAutofillCredentialsUseCase
 import com.vaultkeeper.app.domain.usecase.FindDuplicateCredentialsUseCase
 import com.vaultkeeper.app.domain.usecase.GetCredentialGroupsUseCase
 import com.vaultkeeper.app.domain.usecase.UpdateCredentialUseCase
@@ -39,6 +43,7 @@ class CredentialFormViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private val repository = FakeCredentialRepository()
     private val groupRepository = FakeGroupRepository()
+    private val links = FakeAutofillLinkRepository()
 
     private val production = CredentialGroup(id = 1, name = "Production")
 
@@ -56,6 +61,8 @@ class CredentialFormViewModelTest {
         repository = repository,
         addCredential = AddCredentialUseCase(repository),
         findDuplicates = FindDuplicateCredentialsUseCase(repository),
+        findForAutofill = FindAutofillCredentialsUseCase(repository, links),
+        links = links,
         updateCredential = UpdateCredentialUseCase(repository),
         getCredentialGroups = GetCredentialGroupsUseCase(groupRepository),
         passwordGenerator = PasswordGenerator(),
@@ -393,5 +400,127 @@ class CredentialFormViewModelTest {
         // row 9 -- leaving the edit unapplied -- or merging the two, which deletes a credential
         // with no undo. The warning is worth showing; the destructive shortcut is not.
         assertFalse(prompt.canUpdate)
+    }
+
+    // ---- A login that was just typed into another app ----------------------------------------
+
+    private fun appDraft(username: String = "alice", password: String = "typed"): CredentialDraft {
+        val target = AutofillTarget.identify("com.bank.app", claimedDomain = null, browsers = { false }) {
+            listOf("bank-key")
+        }
+        return CredentialDraft(
+            siteName = "Bank App",
+            siteUrl = "",
+            username = username,
+            password = password,
+            target = target,
+            link = AutofillLink.to(target, "Bank App"),
+        )
+    }
+
+    private val bank = Credential(
+        id = 5,
+        siteName = "My bank",
+        username = "alice",
+        password = "old",
+        group = production,
+        createdAtEpochMillis = 1_000L,
+    )
+
+    @Test
+    fun `a new login waits to be checked and is then remembered for its app`() = runTest(dispatcher) {
+        val viewModel = viewModel()
+
+        viewModel.prefill(appDraft())
+        runCurrent()
+        assertNull(viewModel.state.value.duplicatePrompt)
+        assertFalse(viewModel.state.value.loading)
+        assertTrue("nothing may be stored before Save is tapped", repository.stored.value.isEmpty())
+
+        viewModel.onSave()
+        runCurrent()
+
+        val saved = repository.stored.value.single()
+        assertEquals(listOf("Bank App", "alice", "typed"), listOf(saved.siteName, saved.username, saved.password))
+        assertEquals("com.bank.app", saved.links.single().packageName)
+    }
+
+    @Test
+    fun `a changed password updates the login suggested there and nothing else about it`() =
+        runTest(dispatcher) {
+            repository.stored.value = listOf(bank)
+            links.add(bank.id, appDraft().link!!)
+            val viewModel = viewModel()
+
+            viewModel.prefill(appDraft())
+            runCurrent()
+
+            // Found although the names have nothing in common, and without Save being tapped.
+            val prompt = viewModel.state.value.duplicatePrompt!!
+            assertTrue(prompt.primary.matchedOnPlace)
+            assertEquals(setOf(CredentialField.PASSWORD), prompt.changes)
+
+            viewModel.onUpdateExisting()
+            runCurrent()
+
+            val updated = repository.stored.value.single()
+            assertEquals("typed", updated.password)
+            assertEquals(bank.siteName, updated.siteName)
+            assertEquals(production, updated.group)
+            assertEquals(bank.createdAtEpochMillis, updated.createdAtEpochMillis)
+        }
+
+    @Test
+    fun `a page with no username on it takes the username of the one login used there`() =
+        runTest(dispatcher) {
+            repository.stored.value = listOf(bank)
+            links.add(bank.id, appDraft().link!!)
+            val viewModel = viewModel()
+
+            viewModel.prefill(appDraft(username = ""))
+            runCurrent()
+
+            assertEquals("alice", viewModel.state.value.username)
+            assertEquals(5L, viewModel.state.value.duplicatePrompt!!.primary.existing.id)
+        }
+
+    @Test
+    fun `with two logins used there it does not guess the username`() = runTest(dispatcher) {
+        repository.stored.value = listOf(bank, bank.copy(id = 6, username = "bob"))
+        links.add(5, appDraft().link!!)
+        links.add(6, appDraft().link!!)
+        val viewModel = viewModel()
+
+        viewModel.prefill(appDraft(username = ""))
+        runCurrent()
+
+        assertEquals("", viewModel.state.value.username)
+        assertNull(viewModel.state.value.duplicatePrompt)
+        assertFalse(viewModel.state.value.loading)
+    }
+
+    @Test
+    fun `a login that is stored exactly like this says so`() = runTest(dispatcher) {
+        repository.stored.value = listOf(bank)
+        links.add(bank.id, appDraft().link!!)
+        val viewModel = viewModel()
+
+        viewModel.prefill(appDraft(password = "old"))
+        runCurrent()
+
+        assertTrue(viewModel.state.value.duplicatePrompt!!.identical)
+    }
+
+    @Test
+    fun `updating an entry it only resembled remembers the app from then on`() = runTest(dispatcher) {
+        repository.stored.value = listOf(bank.copy(siteName = "Bank App"))
+        val viewModel = viewModel()
+
+        viewModel.prefill(appDraft())
+        runCurrent()
+        viewModel.onUpdateExisting()
+        runCurrent()
+
+        assertEquals(setOf(5L), links.linkedTo(appDraft().target))
     }
 }

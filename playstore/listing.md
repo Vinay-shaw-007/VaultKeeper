@@ -32,7 +32,7 @@ This is the line that appears under the icon in search results and it is doing t
 heaviest lifting in the listing. It leads with the permission claim because that is
 the one thing here no cloud competitor can copy.
 
-## Full description — 3,332 characters
+## Full description — 3,485 characters
 
 ```
 VaultKeeper keeps your passwords on your phone and nowhere else.
@@ -66,13 +66,15 @@ WHAT YOU CAN DO
 • Copy a password to the clipboard — it is cleared after about 30 seconds
 • Undo a deletion within four seconds
 • Fill logins in other apps with the built-in autofill service, behind the same lock
+• Save a new login when you sign in somewhere, after checking it yourself
+• Bring in your passwords from Chrome, Firefox, Bitwarden, 1Password and others with a CSV file
 
 
 ABOUT AUTOFILL
 
-Once you switch VaultKeeper on in Android's settings, tapping a login field in another app shows a VaultKeeper row. Tap it, unlock the vault, and choose the login inside VaultKeeper, which tells you which app or website is asking. The other app only ever receives the login you pick.
+Once you switch VaultKeeper on in Android's settings, tapping a login field in another app shows a VaultKeeper row. Tap it, unlock the vault, and choose the login inside VaultKeeper, which tells you which app or website is asking. The other app only ever receives the login you pick. VaultKeeper can remember that choice, and suggest the same login there next time.
 
-Two honest limits. Chrome uses Google's own password manager on web pages until you choose "Autofill using another service" in Chrome's settings. And autofill does not yet save new logins back to the vault — you add those in the app.
+One honest limit. Chrome uses Google's own password manager on web pages until you choose "Autofill using another service" in Chrome's settings. VaultKeeper tells you when that is needed and opens the right screen.
 
 
 MOVING TO A NEW PHONE
@@ -86,7 +88,6 @@ WHAT IT DOES NOT DO
 
 Worth knowing before you install:
 
-• Autofill fills logins but does not save them yet — add new entries in the app
 • Autofill on web pages in Chrome needs one Chrome setting changed first — see above
 • No sync between devices, by design
 • No web or desktop version
@@ -102,8 +103,8 @@ No ads. No analytics. No trackers. No data collection of any kind.
 
 **The "what it does not do" section is deliberate.** The instinct is to cut it, and
 it is the section most likely to be cut by someone editing this later. Leave it in.
-Autofill now exists, so the line that used to say it did not has gone — but the two
-limits that replaced it matter more, not less. Someone who installs a password
+Autofill fills and saves now, so the lines that said it did not have gone. The limit
+that is left matters more, not less. Someone who installs a password
 manager, enables autofill and then finds nothing appears on github.com in Chrome
 will conclude the app is broken, when it is one setting inside Chrome that is off by
 default. Saying so in the listing costs a few installs and prevents the one-star
@@ -111,8 +112,9 @@ review that says "autofill doesn't work". It also sets the expectation that no-s
 is a design choice rather than an unfinished feature.
 
 **This copy describes the next release, not the one that is live.** Release `1 (1.0)`
-has no Settings screen, does not lock itself, and offers logins in the autofill
-dropdown instead of inside VaultKeeper. Paste this when `versionCode 2` goes out. One
+has no Settings screen, does not lock itself, cannot save a login from another app or
+import a CSV file, and offers logins in the autofill dropdown instead of inside
+VaultKeeper. Paste this when `versionCode 2` goes out. One
 line should not wait: the live listing says entries can be sorted by when they were
 created, and no version of the app has done that.
 

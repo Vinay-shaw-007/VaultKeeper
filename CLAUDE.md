@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-VaultKeeper is a password manager past the end of **Phase 4 (credential CRUD)** — the last planned phase — plus a hardening pass and five post-phase features: **encrypted export/import**, **credential grouping**, **duplicate detection**, a **first-run onboarding flow**, and an **autofill service** (fill path verified end to end on hardware; saving is not built — see Autofill). The app is feature-complete end to end: a five-page intro on a fresh install, then unlock, then add / view / edit / delete credentials with live search, four sort orders, user-created groups managed on their own screen and shown as filter chips and sectioned headers, a duplicate check on save, secure clipboard handling, and an encrypted backup the user can carry to a new device. Once enabled in Android settings, it also fills logins in other apps, behind the same lock. A Settings screen changes the PIN and the lock time, and links the privacy policy and the licences.
+VaultKeeper is a password manager past the end of **Phase 4 (credential CRUD)** — the last planned phase — plus a hardening pass and six post-phase features: **encrypted export/import**, **credential grouping**, **duplicate detection**, a **first-run onboarding flow**, an **autofill service** that fills and saves, and **importing another password manager's CSV file**. The app is feature-complete end to end: a five-page intro on a fresh install, then unlock, then add / view / edit / delete credentials with live search, four sort orders, user-created groups managed on their own screen and shown as filter chips and sectioned headers, a duplicate check on save, secure clipboard handling, and an encrypted backup the user can carry to a new device. Once enabled in Android settings, it also fills logins in other apps, offers to save new ones, and remembers which login belongs where, behind the same lock. A Settings screen changes the PIN and the lock time, and links the privacy policy and the licences.
 
 What is real: the package layout and Hilt graph; the Room entity/DAO/database opened through SQLCipher with a Keystore-wrapped passphrase; AES-256-GCM per-field password encryption on top of that; root detection gating `MainActivity`; the app lock (PBKDF2 PIN, `BIOMETRIC_STRONG` prompt, persisted, growing lockout); and the full credential UI backed by a reactive `combine()` pipeline.
 
@@ -187,15 +187,17 @@ Two consequences to remember. `Context.getPackageName()` now returns `com.vinays
 
 ```
 domain/       model, repository interfaces, use-cases, export/ (VaultExportCodec, DocumentStore
-              — contracts implemented in security/), autofill/ (AutofillTarget,
-              AutofillMatching, AutofillFieldClassifier, LoginFormFinder, TrustedBrowsers)
+              — contracts implemented in security/), csv/ (Csv, PasswordCsv), autofill/
+              (AutofillTarget, AutofillLink, AutofillMatching, AutofillFieldClassifier,
+              LoginFormFinder, FilledFormReader, TrustedBrowsers)
               (zero Android imports — JVM testable)
-data/         local/ (Room entity, DAO, VaultDatabase, VaultConnection), repository/ (implements
-              the domain interface)
+data/         local/ (Room entities, DAOs, VaultDatabase, VaultConnection), repository/
+              (implements the domain interfaces)
 presentation/ navigation/, lock/ (LockScreen + LockViewModel, SetPinScreen + SetPinViewModel,
               CurrentPinEntry, NewPinEntry, UnlockGate, PinScreenLayout), settings/
               (SettingsScreen, ChangePinScreen + ViewModel each, LicencesScreen,
-              OpenSourceNotices), autofill/ (AutofillPickerScreen + ViewModel),
+              OpenSourceNotices), autofill/ (AutofillPickerScreen, AutofillSettingsScreen +
+              ViewModel each, Destination), csv/ (CsvImportScreen + ViewModel),
               credential/list/, credential/form/, credential/detail/ (screen + ViewModel each),
               backup/ (VaultBackupScreen + VaultBackupViewModel), group/ (GroupListScreen +
               GroupListViewModel), onboarding/ (OnboardingScreen + OnboardingPages +
@@ -204,9 +206,10 @@ security/     KeyProvider, KeystoreManager, EncryptedPayload, VaultPassphrasePro
               RootDetectionManager, PinManager, VaultKeyStore, VaultSession, AutoLock, LockSettings,
               BiometricHelper, PasswordGenerator, SecureClipboard, ClipboardWipeJobService,
               export/ (AesGcmVaultExportCodec, ExportDocument, ContentResolverDocumentStore)
-autofill/     VaultAutofillService, AutofillUnlockActivity, AutofillStructureParser,
-              AutofillResponseBuilder, AutofillPresentations, AutofillSetup,
-              SignatureBrowserVerifier
+autofill/     VaultAutofillService, AutofillUnlockActivity, AutofillSaveActivity, PendingLogins,
+              AutofillStructureParser, AutofillResponseBuilder, AutofillPresentations,
+              AutofillSetup, AutofillSettings, ChromeAutofill, AppLabels,
+              SignatureBrowserVerifier, InstalledAppSigners
               (the third entry point, alongside MainActivity and the Application)
 di/           SecurityModule, DatabaseModule, DataModule, DomainModule (Hilt, SingletonComponent)
 ```
@@ -219,7 +222,7 @@ security layer, not its owner — the unlock flow injects the same `KeystoreMana
 
 **Hilt.** `VaultKeeperApplication` is `@HiltAndroidApp` (registered in the manifest); `MainActivity` is `@AndroidEntryPoint`, which is what lets `hiltViewModel()` resolve inside its composables. Use-case classes stay free of `@Inject` — `DomainModule` provides them — so they remain plain constructors in tests. Every provider body is real as of Phase 4; the use-cases stay unscoped because they hold no state.
 
-**Navigation.** One file, `presentation/navigation/VaultKeeperNavHost.kt`, holding two graphs — `LockedGraph` (`onboarding`, `set_pin`, `lock`) and `VaultGraph` (everything else) — with string routes declared in `VaultRoute`: `onboarding`, `set_pin`, `lock`, `list`, `add`, `edit/{id}`, `detail/{id}`, `backup`, `groups`, `settings`, `change_pin`, `licences`. Screens take plain values (`Long?`, lambdas), never `NavBackStackEntry`, so they stay previewable. Type-safe routes are now *possible* — the kotlinx-serialization plugin was added for the export format — but the graph still uses strings, and switching is a deliberate change rather than a free one.
+**Navigation.** One file, `presentation/navigation/VaultKeeperNavHost.kt`, holding two graphs — `LockedGraph` (`onboarding`, `set_pin`, `lock`) and `VaultGraph` (everything else) — with string routes declared in `VaultRoute`: `onboarding`, `set_pin`, `lock`, `list`, `add`, `edit/{id}`, `detail/{id}`, `backup`, `import_csv`, `groups`, `autofill`, `settings`, `change_pin`, `licences`. Screens take plain values (`Long?`, lambdas), never `NavBackStackEntry`, so they stay previewable. Type-safe routes are now *possible* — the kotlinx-serialization plugin was added for the export format — but the graph still uses strings, and switching is a deliberate change rather than a free one.
 
 `backup` is in `VaultGraph`, so it is unreachable before an unlock; that is the structural half of the guarantee, and the export flow's own re-authentication is the other half.
 
@@ -383,7 +386,7 @@ A revealed password lives in the screen's `remember` and is fetched through `Rev
 
 **A group is a row the user creates, not a name typed while saving a password.** `credential_groups` holds id, name and creation date; `credentials.group_id` is a foreign key to it. The first design stored the group as a *name on each credential* and let the credential form invent one by free text, which turned out to be the wrong feature: a group could not be made ahead of time, could not be renamed without rewriting every row carrying the name, could not be deleted at all — it simply evaporated when the last credential left it — and a typo produced a fourth group that looked real in every list. All three are ordinary expectations of a folder.
 
-**Ids never leave the device; names do.** That was the original argument against a table, and it still holds — it just moves. The export writes group *names*, `ExportPayload.groups` carries every group including empty ones, and `ImportVaultUseCase.resolveGroups` reconciles by name on arrival, reusing a group that is already there and creating the rest. So a backup restored into a vault that already has "Banking" files into that group rather than beside it, and no id ever crosses a device boundary.
+**Ids never leave the device; names do.** That was the original argument against a table, and it still holds — it just moves. The export writes group *names*, `ExportPayload.groups` carries every group including empty ones, and `GroupRepository.file` reconciles by name on arrival, reusing a group that is already there and creating the rest. So a backup restored into a vault that already has "Banking" files into that group rather than beside it, and no id ever crosses a device boundary.
 
 **`ON DELETE SET NULL` is the delete policy, stated in the schema rather than remembered in Kotlin.** Deleting a group leaves its credentials alone as ungrouped rows, and SQLite enforces that on every delete path including ones written later by someone who never read this file. Managing folders must never be able to destroy a password — the same direction as the undo window and import's merge. `VaultSchemaTest` proves it against a real SQLCipher database rather than trusting it.
 
@@ -420,7 +423,7 @@ A revealed password lives in the screen's `remember` and is fetched through `Rev
 
 **The check runs on save, not per keystroke.** A warning that appears halfway through a username is noise, since the entry is not finished and cannot yet duplicate anything, and it would run an encrypted query on every character. The dialog also says *why* it matched and which fields an update would rewrite, because "this is a duplicate" with no reason is a claim the user cannot check — and when nothing differs it says so instead of offering a write that changes nothing.
 
-**No schema change.** `findByUsername` is a query, so Room stays at `version = 3`. There is deliberately no index on `username`: adding one changes the schema identity hash and would need a fourth migration, for a table whose realistic size is hundreds of rows.
+**There is deliberately no index on `username`.** Adding one changes the schema and needs a migration, for a table whose realistic size is hundreds of rows.
 
 **Verified on hardware** (SM-S928B, API 36, 2026-08-31, re-confirmed 2026-09-01 on the collapsed schema). The instrumented suite passes there, including the `ON DELETE SET NULL` check that no JVM test can make.
 
@@ -442,19 +445,14 @@ A second device pass (SM-S928B, API 36, 2026-09-01) closed the last two, on a va
 
 **Import still merges without consulting this rule**, unchanged and deliberately. The matcher is where import would reach for it if that ever becomes wanted; the reasoning for leaving import alone is under "Encrypted export" below.
 
-**Room is at `version = 1`, and the four schema versions that existed during development were collapsed into it before the first release.** The schema really did go 1 → 4 while the app was being built, with three migrations and a 300-line instrumented suite proving them. All of it was deleted, deliberately, and the reasoning is worth keeping because it expires:
+**Room is at `version = 2`, and version 1 is on people's phones.** `1.json` is what the first release created on 2026-09-03, so it can never change again, the number only goes up, and every step needs a migration. There is no `fallbackToDestructiveMigration`: a missing step **fails loudly when the database opens** rather than silently emptying a vault whose only other copy is an export file the user may not have made. (Four development versions were folded into version 1 before the release. That was possible exactly once.)
 
-A migration exists to carry a *released* user's data across a schema change. At the time of the collapse this app had never been released, so no version 1, 2 or 3 database had ever existed anywhere except on this project's own phone and emulator — both of which get wiped by an uninstall in the course of ordinary testing. Keeping the three migrations would have meant maintaining them, and the chain that runs them in sequence, through every future schema change, forever, to serve nobody. Version 1 also stored passwords in **plaintext**, and shipping code that knows how to read a plaintext-password schema is a small liability with no upside.
+**Version 2 adds `autofill_links`, and the step is an `AutoMigration`.** Room compares the two schema files at compile time and writes the SQL itself, so it cannot disagree with either. Use one for anything that only adds. A step that has to *move* data needs a `Migration` written by hand and registered in `DatabaseModule`. Write that one *after* generating the new schema: `app/schemas/…/<n>.json` is the authority on the exact `CREATE TABLE`, foreign keys and index names, and a migration that disagrees is rejected on a user's device, not at compile time.
 
-**That reasoning has now stopped being true: the first APK reached users on 2026-09-03.** This is no longer a future constraint. There are databases in the world this build did not create, `version` only goes up, and every change needs a `Migration` registered via `addMigrations` in `DatabaseModule`. The absent `fallbackToDestructiveMigration` is what enforces it: a schema change without a migration **fails loudly when the database opens** rather than silently emptying a vault whose only other copy is an export file the user may not have made.
+**Every step gets a test that starts from the real old schema.** `VaultMigrationTest` reads `1.json` from the test assets, where Room's plugin puts it, builds that database with those statements through SQLCipher, and opens it with the production configuration. It does not use `androidx.room:room-testing`, which died on `AbstractMethodError` here once. The step to version 2 was also checked the long way on 2026-12-27: the released code was built and used to make a vault, and the new build installed over it.
 
-Collapsing costs a reinstall on any device holding the old database — Room refuses to open a version 4 file as version 1 rather than downgrading it — which is why it had to happen before release and could not happen after.
+**`VaultSchemaTest` covers what a schema promises rather than how it got there**: `ON DELETE SET NULL` for groups, `ON DELETE CASCADE` for remembered places, and empty groups staying visible. It is the only proof that SQLCipher really enforces them.
 
-**What the migration suite proved that had nothing to do with migrating had to be rescued.** Its last assertion was the only evidence anywhere that `ON DELETE SET NULL` is genuinely in force through SQLCipher, and deleting it would have removed the only proof that deleting a group cannot destroy a password. That moved to `VaultSchemaTest`, which asserts the same thing against a database it simply creates — no old version, no migration — along with the `LEFT JOIN` keeping empty groups visible, and a create-close-reopen cycle that exercises Room's schema-identity validation and therefore the no-fallback policy.
-
-`VaultSchemaTest` opens through the **production** Room configuration rather than a test harness. It does not use `androidx.room:room-testing` — `room-migration` needs kotlinx-serialization 1.8.1 to parse the schema JSON while `navigation-compose` pins the core artifact to `strictly 1.7.3`, and `MigrationTestHelper` dies on `AbstractMethodError`. Don't re-add that dependency expecting it to work; when the first real migration arrives, write its test the way that suite did — build the old database by hand through `SupportOpenHelperFactory` and open it through the real builder.
-
-Write the migration SQL *after* generating the schema, not before. `app/schemas/…/<n>.json` is the authority on the exact `CREATE TABLE`, the foreign-key clause (`ON UPDATE NO ACTION ON DELETE SET NULL`) and the index names Room expects; a migration that disagrees is rejected at open time on a user's device, not at compile time.
 ## Encrypted export
 
 The one way data leaves the device, and the one way it comes back. `presentation/backup/` holds the screen and ViewModel, `domain/export/` the contracts (`VaultExportCodec`, `DocumentStore`) and `security/export/` their implementations.
@@ -486,11 +484,11 @@ The header is plaintext on purpose — it leaks only that this is a VaultKeeper 
 
 **Import merges; it never replaces.** Every credential in the file is inserted as a new row and nothing existing is touched. "Restore" semantics that wipe first would be the only version of this feature that can destroy data, and would do so exactly when the user is least able to recover — they are importing because they are unsure where their passwords live. Importing twice leaves visible duplicates they can delete; the alternative is a silent permanent loss. Ids are not carried across (a row number is meaningless on the importing device); timestamps are.
 
-**Passwords are re-encrypted with the importing device's Keystore key on the way in**, by the same mapper every other write uses — which is why import goes through `CredentialRepository.addAll` and not the DAO. `addAll` is one `@Insert` of a list, so Room wraps it in a single transaction and an interrupted import leaves the vault untouched rather than half-filled.
+**Passwords are re-encrypted with the importing device's Keystore key on the way in**, by the same mapper every other write uses — which is why import goes through `CredentialRepository.addAll` and not the DAO. `addAll` writes the logins and their remembered places in one transaction, so an interrupted import leaves the vault untouched rather than half-filled.
 
-**`getAll()` and `addAll()` were added to the DAO and repository, but the schema did not change**, so Room stayed at `version = 2` for export and no migration was needed; the group column is what later took it to `version = 3`.
+**Remembered places travel too**, as an optional `links` list on each credential. A signing certificate is the same on every phone, so they still hold on a new one.
 
-**Groups travel in the file by name, and it needed no format version bump.** `ExportedCredential.group` is the group's name and `ExportPayload.groups` lists every group including empty ones — an empty group is still something the user made, and a backup that drops it has not restored their vault. Both are optional with defaults, and the reader already sets `ignoreUnknownKeys = true`, so a file written before groups existed still imports and a file written now still opens on an older build. Bumping `FORMAT_VERSION` would instead have made every new file unreadable to an older install for fields it can safely not know about. `ImportVaultUseCase.resolveGroups` turns those names into this device's rows, reusing an existing group case-insensitively rather than forking one; groups are created before the credentials are inserted, so an interruption between the two leaves a few empty groups rather than credentials pointing at groups that do not exist.
+**Groups travel in the file by name, and it needed no format version bump.** `ExportedCredential.group` is the group's name and `ExportPayload.groups` lists every group including empty ones — an empty group is still something the user made, and a backup that drops it has not restored their vault. Both are optional with defaults, and the reader already sets `ignoreUnknownKeys = true`, so a file written before groups existed still imports and a file written now still opens on an older build. Bumping `FORMAT_VERSION` would instead have made every new file unreadable to an older install for fields it can safely not know about. `GroupRepository.file`, shared with the CSV import, turns those names into this device's rows, reusing an existing group case-insensitively rather than forking one; groups are created before the credentials are inserted, so an interruption between the two leaves a few empty groups rather than credentials pointing at groups that do not exist.
 
 **Testing is split three ways on purpose.** `AesGcmVaultExportCodecTest` covers the crypto and the format against the real implementation. `VaultBackupViewModelTest` fakes the codec so the re-auth gate, the merge semantics and the failure messages can be tested without paying the KDF cost. `VaultExportRoundTripTest` is the only one that pays it, wiring the real codec through both use-cases — because that seam is where a mistake would not surface at export time but months later on a new phone when the file is the only copy left.
 
@@ -510,6 +508,17 @@ A caution for anyone repeating this: the picker shows the `.vkx` with a generic 
 To repeat it, note that **`adb shell ls /sdcard/Download` shows nothing** under scoped storage — the file is only visible through MediaStore (`content query --uri content://media/external/downloads`), and `adb pull` of an absolute device path needs `MSYS_NO_PATHCONV=1` in Git Bash or the path gets rewritten to `C:/Program Files/Git/...`.
 
 **The biometric branch of the re-auth gate has no JVM test.** `BiometricPrompt` requires a `FragmentActivity`, which cannot be constructed off a device, and Kotlin's non-null parameter check rejects a stand-in null at the call boundary — so the erased-null trick does not work here. `UnlockGateTest` declines the same path for the same reason. It is one line of code for both prompts, in `UnlockGate`, and it was driven with a simulated fingerprint on an emulator on 2026-12-27.
+
+## Importing a CSV file
+
+How somebody moves in from another password manager. `domain/csv/` reads the file, `ImportPasswordCsvUseCase` decides what to do with it, `presentation/csv/` is the screen. It is reached from the empty list and from Backup and restore.
+
+- **It goes by the names in the header, not by which program wrote the file.** There is no standard for these files. The names were read from the exporters' own source on 2026-12-27, and `PasswordCsvTest` has a sample of each: Chrome, Firefox, Bitwarden, LastPass, 1Password, KeePassXC, Dashlane, Proton Pass, Apple Passwords.
+- **What cannot be kept is counted and said**, before and after. Notes and one-time codes have nowhere to go yet, and somebody moving in is about to delete the only other copy.
+- **An exact copy of a login already here is skipped.** A backup is imported once; a CSV gets imported twice. If the password differs it is added beside the old one, because nothing here knows which is current. Nothing is ever overwritten.
+- **The file is read again for the import, not kept from the preview.** The vault may lock in between, and a hundred readable passwords should not be waiting outside it.
+- **It offers to delete the file and never does so by itself.** The file is unencrypted and may be the only copy of the notes. A provider may refuse, and then the screen says to delete it by hand.
+- Chrome writes an app's login as `android://<certificate hash>@<package>`, which is exactly a remembered place, so it becomes one. See Autofill.
 
 ## Onboarding
 
@@ -544,8 +553,7 @@ The first screen a fresh install shows, and the first of the three destinations 
 
 The feature that decides whether this is a project or a daily app, and the app's third entry
 point after `MainActivity` and `VaultKeeperApplication`. `domain/autofill/` holds the rules,
-`autofill/` the Android side. **The fill path is built; saving is not** — see the end of this
-section.
+`autofill/` the Android side.
 
 **Everything here follows from one fact: this is the first code another app can cause to run.**
 
@@ -567,7 +575,15 @@ whole product rests on. Verification is therefore unavailable by construction, n
 unimplemented. What stands in for it is that **nothing is ever filled without a tap**: a package
 named `com.github.evil` can get GitHub entries *offered*, never filled.
 
-**When nothing matches, the picker lists everything and says that nothing matched.** `AutofillMatching` still returns an empty list; the fallback is made one layer above it. It exists because the package heuristic misses a predictable class of app: ones whose brand is not their second package label. Measured against the real matcher, `com.google.android.gm` derives `google.com` and misses an entry called Gmail; `com.twitter.android` derives `twitter.com` and misses one called X; `com.microsoft.office.outlook` derives `microsoft.com`; `com.snapwork.hdfc` derives `snapwork.com`; `net.one97.paytm` derives `one97.net`. Banking apps are heavily represented, which is where autofill is worth most. Presenting that list *as if it had matched* would be the phishing-shaped mistake. **What is still missing is remembering the choice**: there is no per-credential package link, so a miss is a miss every time. That wants a nullable `package_name` column, matched exactly and ahead of the heuristic, and is the obvious next piece of work here.
+**When nothing matches, the picker lists everything and says that nothing matched.** `AutofillMatching` still returns an empty list; the fallback is made one layer above it. It exists because the package heuristic misses a predictable class of app: ones whose brand is not their second package label. Measured against the real matcher, `com.google.android.gm` derives `google.com` and misses an entry called Gmail; `com.twitter.android` derives `twitter.com` and misses one called X; `com.microsoft.office.outlook` derives `microsoft.com`; `com.snapwork.hdfc` derives `snapwork.com`; `net.one97.paytm` derives `one97.net`. Banking apps are heavily represented, which is where autofill is worth most. Presenting that list *as if it had matched* would be the phishing-shaped mistake. Picking from that list can be remembered, so a miss happens once.
+
+**A login can be remembered for a place, and that comes before any guessing.** The picker has a checkbox, "Suggest the login I pick for X next time", and saving a login remembers where it came from. `AutofillLink` is one such fact, in a table because it goes both ways: one Google login is used in a dozen apps, and an app can have two logins. The login's own page lists them under "Suggested in", where each can be removed. Three kinds, and the difference matters:
+
+- **An app** is its package name *and* signing certificate. The name alone belongs to whoever installs it first.
+- **A website** is its host and nothing else, the same in every browser. That is safe only because `AutofillTarget` believes recognised browsers alone about the site.
+- **An app claiming a site nobody can check** is remembered as that app and that site together.
+
+**The certificate may be missing, because Android hides the app being saved from.** An app being *filled* starts one of our activities, which makes it visible to us; one being *saved from* does not. So its name and certificate cannot be read, the form shows the package name and asks for a better one, and the link is stored with an empty certificate. `AutofillLinkRepository.recognise` fills both in the first time that login is picked there. **Do not solve this by widening `<queries>` or asking for `QUERY_ALL_PACKAGES`**: a list of every app on the phone is more than this app should know, and Google Play restricts that permission.
 
 **Only a browser is believed about which website it is showing.** Any app can write `webDomain` into its own form, so a wallpaper app could claim to be github.com and be offered that login as a match. `AutofillTarget.identify` accepts the claim only from a package in `TrustedBrowsers` that is also signed with that browser's real certificate, since the name alone can be worn by a sideloaded app. For anyone else the claim is dropped from matching and shown to the user as something VaultKeeper cannot check. The list and certificates come from the one Google publishes for passkeys. Two consequences: a browser missing from the list is matched as an ordinary app, and **every package in it must also be in the manifest's `<queries>`**, or Android hides the browser and the check quietly answers no. `TrustedBrowsersTest` compares the two, and `SignatureBrowserVerifierTest` checks the certificates against the browsers installed on the device.
 
@@ -604,8 +620,9 @@ Three things about the `PendingIntent` matter: **every extra is always set, even
 
 **`dagger.Lazy` is gone from both entry points and is no longer needed.** It was load-bearing while resolving a repository opened the database, which threw when the vault was locked and killed the process. Injecting `VaultConnection` opens nothing. The rule it stood for still holds in a new form: nothing may open the database except through `VaultConnection`.
 
-**Enabling it is `Set up autofill` in the list screen's overflow**, which reads live system state
-and shows "Autofill is on" once chosen. There is deliberately **no way for the app to enable
+**Enabling it is on the Autofill screen, in the list screen's overflow** (`Set up autofill` until it is
+on). The screen reads live system state for Android and for Chrome, and has the switch for the offer to
+save. There is deliberately **no way for the app to enable
 itself**; Android requires the user to pick the service, and `AutofillSetup.enableIntent` only asks.
 The menu entry is hidden entirely where the platform reports no autofill support.
 
@@ -631,8 +648,9 @@ service*, in Chrome's own settings, and it is off by default; with it off, `dump
 worked with no change here, on an emulator on 2026-12-27 with Chrome 133 and the feature switched on
 by flag. An app can read whether it is on, from
 `content://com.android.chrome.AutofillThirdPartyModeContentProvider/autofill_third_party_mode`
-(column `autofill_third_party_state`; Chrome 159 on the test phone answers 0). Nothing in the app
-tells the user about this yet.
+(column `autofill_third_party_state`; Chrome 159 on the test phone answers 0). `ChromeAutofill`
+reads it, and the Autofill screen says which of the four states it is in and opens Chrome's settings.
+Saving from a web page works the same way, and was checked on the same emulator.
 
 One dead end is recorded so nobody repeats it:
 
@@ -642,11 +660,30 @@ One dead end is recorded so nobody repeats it:
 Note also that this device has a second user (150, Samsung Pass) that `adb` cannot write settings for — `settings put secure autofill_service` only
 takes effect for the user `am get-current-user` reports.
 
-**Saving is deliberately absent.** The response carries no `SaveInfo`, so the framework never
-offers it, and `onSaveRequest` fails loudly rather than pretending to succeed — a silent
-`onSuccess()` would tell the user a new password had been stored when nothing was written. Doing
-it properly means moving a plaintext password through an `Intent` so it can survive an unlock,
-which is somewhere this app puts nothing today. That deserves its own pass.
+**Saving goes through the app's own form.** Android asks its question, and only a yes brings the login
+here. `AutofillSaveActivity` is the lock screen followed by the credential form with the boxes filled
+in, so a login that arrives this way passes the same checks as one typed by hand, and there is no second
+way of writing to the vault. Updating an entry from here changes its password, and its address if it had
+none; the name and group the user chose stay. What is easy to break:
+
+- **The password never goes into an `Intent`**, which the system may write down. `PendingLogins` keeps
+  it in memory for up to a minute and the intent carries a random token. If the process dies in between,
+  the login is gone and a toast says it was not saved.
+- **The service opens the screen itself if Android has not after a second.** Android launches the sender
+  from the login screen of the *other app*. That has usually closed by then, and after about ten seconds
+  it has been cleared from memory and the launch is dropped with no error: Save is tapped and nothing
+  happens. Allowing background starts on the `PendingIntent` does not help: it was tried, and nothing is
+  ever launched for it to allow. A bound autofill service may start activities from the background.
+- **`SaveInfo` needs `FLAG_SAVE_ON_ALL_VIEWS_INVISIBLE`**, or a form that is swapped out without its
+  screen closing never asks. A page with only a username gets `FLAG_DELAY_SAVE`, which carries it over to
+  the password page of a two-step login.
+- **`passwordAuto` is a password.** Android puts that hint on a password box whose app gave none. Until
+  2026-12-27 it was taken for a hint about something else, so those apps were neither filled nor saved
+  from.
+- **The save screen is listed in recents** and has a task of its own. The login exists nowhere else until
+  it is saved, so somebody who goes to look something up must be able to come back. It locks like
+  everything else, and the login is still there after unlocking.
+- **It has no Generate button.** The password is one the other side already knows.
 
 ## Conventions
 

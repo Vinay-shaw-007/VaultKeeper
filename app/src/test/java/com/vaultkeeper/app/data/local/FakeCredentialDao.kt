@@ -14,11 +14,12 @@ import kotlinx.coroutines.flow.map
 class FakeCredentialDao : CredentialDao {
     val rows = MutableStateFlow<List<CredentialEntity>>(emptyList())
     val groups = MutableStateFlow<List<GroupEntity>>(emptyList())
+    val links = mutableListOf<AutofillLinkEntity>()
     private var nextId = 1L
 
     private fun CredentialEntity.group() = groups.value.find { it.id == groupId }
 
-    private fun CredentialEntity.joined() = CredentialWithGroup(this, group())
+    private fun CredentialEntity.joined() = CredentialWithGroup(this, group(), links.filter { it.credentialId == id })
 
     private fun CredentialEntity.summary() = CredentialSummaryWithGroup(
         CredentialSummaryRow(id, siteName, siteUrl, username, groupId, createdAt, updatedAt),
@@ -52,14 +53,15 @@ class FakeCredentialDao : CredentialDao {
     override suspend fun getAll(): List<CredentialWithGroup> =
         rows.value.sortedBy { it.siteName.lowercase() }.map { it.joined() }
 
-    override suspend fun insert(entity: CredentialEntity): Long {
-        val id = nextId++
-        rows.value += entity.copy(id = id)
-        return id
+    override suspend fun insertAll(entities: List<CredentialEntity>): List<Long> {
+        val added = entities.map { it.copy(id = nextId++) }
+        rows.value += added
+        return added.map { it.id }
     }
 
-    override suspend fun insertAll(entities: List<CredentialEntity>): List<Long> =
-        entities.map { insert(it) }
+    override suspend fun insertLinks(links: List<AutofillLinkEntity>) {
+        this.links += links
+    }
 
     override suspend fun update(entity: CredentialEntity) {
         rows.value = rows.value.map { if (it.id == entity.id) entity else it }
@@ -74,4 +76,5 @@ class FakeCredentialDao : CredentialDao {
 class FakeVaultTables(private val credentials: CredentialDao = FakeCredentialDao()) : VaultTables {
     override fun credentialDao(): CredentialDao = credentials
     override fun groupDao(): GroupDao = error("This test has no groups table")
+    override fun autofillLinkDao(): AutofillLinkDao = error("This test has no links table")
 }

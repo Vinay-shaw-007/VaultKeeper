@@ -72,8 +72,10 @@ advertising ID. No information leaves your device through the app.</p>
 
 <h2>Information you store in the app</h2>
 <p>You may save site names, web addresses, usernames, passwords, group names and the dates entries
-were created and changed. This is your data. It is stored only in the app's private storage on your
-own device, and it is protected as follows:</p>
+were created and changed. If you let the app remember where a login is used, it also stores the
+website's address, or the other app's name, package name and signing certificate fingerprint, beside
+that login. This is your data. It is stored only in the app's private storage on your own device, and
+it is protected as follows:</p>
 <ul>
   <li>The whole database is encrypted on disk with SQLCipher (AES-256).</li>
   <li>Each password is <em>additionally</em> encrypted with AES-256-GCM, so it stays sealed even
@@ -115,6 +117,14 @@ or send it to yourself, the privacy terms of that service apply to it. <strong>I
 passphrase, the file cannot be recovered</strong> — there is no backdoor and no recovery service,
 and the developer cannot help.</p>
 
+<h2>Importing passwords from another app</h2>
+<p>You can bring in passwords from a browser or another password manager by choosing a CSV file it has
+exported. VaultKeeper reads only the file you choose, on your device, and copies the logins in it into
+your encrypted vault. If the file says which app a login belongs to, that is kept with it. <strong>A CSV
+file is not encrypted</strong>: anyone who can open it can read
+every password in it. Afterwards the app offers to delete the file, and deletes it only if you say so.
+It cannot delete copies you have made elsewhere.</p>
+
 <h2>Clipboard</h2>
 <p>When you copy a username or password, it is placed on your device's system clipboard. While an item
 is on the clipboard, other apps may be able to read it — that is how Android's clipboard works and is
@@ -135,13 +145,24 @@ description of that form: the other app's package name, the kinds of fields it c
 address the app reports if it is a browser. If the app is one of the well-known browsers, VaultKeeper
 also asks Android whether it is signed with that browser's real certificate. VaultKeeper uses this at
 that moment, in memory, to find entries in your vault that match and to show you where a login is
-about to go. <strong>It is never stored, never written to a log and never transmitted</strong>; the app still holds no internet
-permission. Android does not hand the app what you have typed, the contents of the rest of the form,
-or anything else on your screen.</p>
+about to go. <strong>It is never written to a log and never transmitted</strong>; the app still holds
+no internet permission. VaultKeeper keeps it in two cases only: when you save a login from another app, and
+when you pick one with "Suggest the login I pick" switched on. Then the app remembers where that login
+is used, as described above, inside your encrypted vault. You can remove it again on that login's own
+page.</p>
 <p>Your vault must be unlocked before any entry is shown, you choose the entry inside VaultKeeper, and
 <strong>nothing is ever filled without you tapping the entry you want</strong>. The other app
 receives that one username and password and learns nothing about the rest of your vault. The app also
 refuses to fill its own screens.</p>
+<p><strong>Saving a new login.</strong> When you sign in to another app with a login VaultKeeper did not
+fill in, Android can ask whether you want to save it. If you tap Save, and only then, Android gives
+VaultKeeper the login form as you filled it in. VaultKeeper picks out the username and password, keeps
+them in memory, and shows them to you after you unlock your vault. They are stored only when you save
+them there, and discarded if you do not. You can switch these questions off in the app, under
+Autofill.</p>
+<p><strong>Chrome.</strong> The Autofill screen asks Chrome one question on your device: whether it lets
+other password managers fill in web pages. VaultKeeper uses the answer to tell you what to switch on,
+and does not keep it.</p>
 
 <h2>Third-party services</h2>
 <p>None. VaultKeeper includes no analytics, advertising, attribution or crash-reporting service. The

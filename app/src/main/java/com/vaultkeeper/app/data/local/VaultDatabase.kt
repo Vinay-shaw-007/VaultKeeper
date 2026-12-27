@@ -1,5 +1,6 @@
 package com.vaultkeeper.app.data.local
 
+import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.RoomDatabase
 
@@ -10,22 +11,30 @@ import androidx.room.RoomDatabase
 // `exportSchema = true` writes schema JSON to app/schemas — the artifact that makes a future
 // migration reviewable in a diff instead of guesswork.
 //
-// LEARN: `version = 1` despite four schemas having existed. The schema went 1 → 4 during
-// development and was collapsed back to a single baseline before the first release: a migration
-// exists to carry a released user's data forward, and there are no released users, so the three
-// migrations could only ever have run on this project's own devices. Once this ships that stops
-// being true and the number only goes up, with a Migration in DatabaseModule for every step —
-// see the note there.
+// LEARN: Version 1 is what the first release created on people's phones, so 1.json can never change
+// again and the number only goes up. (It is not the first schema there ever was. Four existed during
+// development and were folded into one before the release, which is possible exactly once.)
+//
+// Version 2 adds autofill_links. The step is an AutoMigration: Room compares 1.json with 2.json
+// while compiling and writes the SQL itself, so it cannot disagree with either. A step that has to
+// *move* data, such as splitting a column, still needs a Migration written by hand. Either way
+// VaultMigrationTest builds the old database from 1.json's own statements and opens it for real.
+//
+// There is no fallbackToDestructiveMigration, here or in DatabaseModule. A step that is missing
+// makes the vault fail to open, which can be fixed in the next release. The fallback would empty it.
 @Database(
-    entities = [CredentialEntity::class, GroupEntity::class],
-    version = 1,
+    entities = [CredentialEntity::class, GroupEntity::class, AutofillLinkEntity::class],
+    version = 2,
     exportSchema = true,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
 )
 abstract class VaultDatabase : RoomDatabase(), VaultTables {
 
     abstract override fun credentialDao(): CredentialDao
 
     abstract override fun groupDao(): GroupDao
+
+    abstract override fun autofillLinkDao(): AutofillLinkDao
 
     companion object {
         const val FILE_NAME: String = "vaultkeeper.db"

@@ -37,6 +37,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
@@ -72,6 +73,7 @@ import com.vaultkeeper.app.domain.model.CredentialGroup
 import com.vaultkeeper.app.domain.model.CredentialSummary
 import com.vaultkeeper.app.presentation.components.LoadingCards
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -89,6 +91,8 @@ fun CredentialListScreen(
     onOpenBackup: () -> Unit,
     onOpenGroups: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenAutofill: () -> Unit,
+    onImportCsv: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: CredentialListViewModel = hiltViewModel(),
 ) {
@@ -280,7 +284,7 @@ fun CredentialListScreen(
                                     text = {
                                         Text(
                                             if (AutofillSetup.isEnabled(context)) {
-                                                "Autofill is on"
+                                                "Autofill"
                                             } else {
                                                 "Set up autofill"
                                             },
@@ -288,7 +292,7 @@ fun CredentialListScreen(
                                     },
                                     onClick = {
                                         overflowOpen = false
-                                        context.startActivity(AutofillSetup.enableIntent(context))
+                                        onOpenAutofill()
                                     },
                                     leadingIcon = {
                                         Icon(
@@ -341,6 +345,7 @@ fun CredentialListScreen(
             } else if (credentials.isEmpty()) {
                 EmptyState(
                     filtered = searchQuery.isNotBlank() || options.filter != GroupFilter.All,
+                    onImportCsv = onImportCsv,
                 )
             } else {
                 LazyColumn(
@@ -735,13 +740,27 @@ private fun GroupBadge(group: String) {
 private val CARD_LINES = listOf(24.dp, 20.dp, 16.dp, 24.dp)
 
 @Composable
-private fun EmptyState(filtered: Boolean, modifier: Modifier = Modifier) {
-    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+private fun EmptyState(
+    filtered: Boolean,
+    onImportCsv: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+    ) {
         Text(
             text = if (filtered) "No matches" else "No credentials yet.\nTap + to add one.",
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
         )
+        // Offered here because an empty vault is where somebody arriving from another password
+        // manager stands, and typing in a hundred logins is where they would give up.
+        if (!filtered) {
+            TextButton(onClick = onImportCsv) { Text("Import from another app") }
+        }
     }
 }
 

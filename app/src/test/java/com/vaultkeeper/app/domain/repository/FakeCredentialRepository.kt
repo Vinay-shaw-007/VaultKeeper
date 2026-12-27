@@ -67,7 +67,8 @@ class FakeCredentialRepository : CredentialRepository {
     }
 
     /** Assigns ids the way a real insert would, so callers cannot depend on the file's ids. */
-    override suspend fun addAll(credentials: List<Credential>): Int {
+    override suspend fun addAll(credentials: List<Credential>, onSealed: (Int) -> Unit): Int {
+        credentials.indices.forEach { onSealed(it + 1) }
         stored.value += credentials.map { it.copy(id = nextId++) }
         return credentials.size
     }

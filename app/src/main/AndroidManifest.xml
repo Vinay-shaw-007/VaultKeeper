@@ -134,6 +134,26 @@
             android:windowSoftInputMode="adjustResize" />
 
         <!--
+            Where a login typed into another app is checked before it is saved.
+
+            exported="false" for the reason above. Unlike the unlock screen it has no noHistory and
+            is listed among the recent apps for as long as it is open. The login exists nowhere but
+            here until it is saved, so somebody who goes to look something up has to be able to come
+            back to it.
+
+            The empty taskAffinity gives it a task of its own. Without one it is placed on top of
+            VaultKeeper's own screens if they are open anywhere, and closing it would then leave the
+            user in the vault instead of in the app they were signing in to.
+        -->
+        <activity
+            android:name=".autofill.AutofillSaveActivity"
+            android:autoRemoveFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.VaultKeeper"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!--
             Clears a copied password from the clipboard if the app was frozen or killed before its
             own timer could. BIND_JOB_SERVICE is held only by the system, so nothing else can start
             it, and scheduling it needs no permission from the user.

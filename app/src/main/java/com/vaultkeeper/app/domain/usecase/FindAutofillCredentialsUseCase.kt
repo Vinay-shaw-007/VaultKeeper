@@ -3,6 +3,7 @@ package com.vaultkeeper.app.domain.usecase
 import com.vaultkeeper.app.domain.autofill.AutofillMatching
 import com.vaultkeeper.app.domain.autofill.AutofillTarget
 import com.vaultkeeper.app.domain.model.CredentialSummary
+import com.vaultkeeper.app.domain.repository.AutofillLinkRepository
 import com.vaultkeeper.app.domain.repository.CredentialRepository
 
 // LEARN: Every row is read and then filtered in Kotlin, which is the opposite of what
@@ -21,22 +22,28 @@ import com.vaultkeeper.app.domain.repository.CredentialRepository
 // can take seconds. Only the row the user taps is ever decrypted, by AutofillPickerViewModel.
 class FindAutofillCredentialsUseCase(
     private val repository: CredentialRepository,
+    private val links: AutofillLinkRepository,
 ) {
 
     /**
-     * Credentials that may be offered to [target], most recently updated first.
+     * Credentials that may be offered to [target]: the ones the user has picked here before, then
+     * the ones that match by name or address.
      *
-     * Recency is the ordering because it is the only signal available: everything returned matched
-     * the same target by the same rule, so there is no "more convincing" match to promote the way
-     * duplicate detection has. When someone keeps two accounts for one site, the one they touched
-     * last is the better guess at the one they want.
+     * Within each of the two the most recently updated comes first. When someone keeps two accounts
+     * for one site, the one they touched last is the better guess at the one they want.
      *
      * An empty list is a normal and correct answer. The caller must not widen it into "offer
      * everything" -- see AutofillMatching for why that would be the wrong kind of helpful.
      */
-    suspend operator fun invoke(target: AutofillTarget): List<CredentialSummary> =
-        AutofillMatching.filter(repository.getSummaries(), target)
-            .byMostRecentlyUsed()
+    suspend operator fun invoke(target: AutofillTarget): List<CredentialSummary> {
+        val remembered = links.linkedTo(target)
+        return repository.getSummaries()
+            .filter { it.id in remembered || AutofillMatching.matches(it, target) }
+            .sortedWith(
+                compareByDescending<CredentialSummary> { it.id in remembered }
+                    .thenByDescending { it.updatedAtEpochMillis },
+            )
+    }
 
     /**
      * Every credential, for the caller to offer when [invoke] matched nothing.
@@ -54,8 +61,6 @@ class FindAutofillCredentialsUseCase(
      * simply unreachable, and a password manager that cannot fill your bank is one people stop
      * using.
      */
-    suspend fun all(): List<CredentialSummary> = repository.getSummaries().byMostRecentlyUsed()
-
-    private fun List<CredentialSummary>.byMostRecentlyUsed(): List<CredentialSummary> =
-        sortedByDescending { it.updatedAtEpochMillis }
+    suspend fun all(): List<CredentialSummary> =
+        repository.getSummaries().sortedByDescending { it.updatedAtEpochMillis }
 }

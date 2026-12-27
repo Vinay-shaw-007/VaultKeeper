@@ -54,26 +54,30 @@ class CredentialRepositoryImpl(
     }
 
     override suspend fun add(credential: Credential): Long = vault.use { tables ->
-        tables.credentialDao().insert(seal(credential))
+        val row = withContext(dispatcher) { credential.toNewRow(keystore) }
+        tables.credentialDao().insertWithLinks(listOf(row)).single()
     }
 
     // Each imported password is encrypted with *this* device's Keystore key on the way in, by the
     // same mapper every other write uses. That is the point of routing import through the
     // repository rather than the DAO: the file's passwords were sealed under a passphrase the user
     // typed, and they must not land in the column still in that form, or in no form at all.
-    override suspend fun addAll(credentials: List<Credential>): Int = vault.use { tables ->
-        val rows = withContext(dispatcher) { credentials.map { it.toEntity(keystore) } }
-        tables.credentialDao().insertAll(rows).size
-    }
+    override suspend fun addAll(credentials: List<Credential>, onSealed: (Int) -> Unit): Int =
+        vault.use { tables ->
+            val rows = withContext(dispatcher) {
+                credentials.mapIndexed { index, credential ->
+                    credential.toNewRow(keystore).also { onSealed(index + 1) }
+                }
+            }
+            tables.credentialDao().insertWithLinks(rows).size
+        }
 
     override suspend fun update(credential: Credential) = vault.use { tables ->
-        tables.credentialDao().update(seal(credential))
+        val row = withContext(dispatcher) { credential.toEntity(keystore) }
+        tables.credentialDao().update(row)
     }
 
     override suspend fun delete(id: Long) = vault.use { it.credentialDao().deleteById(id) }
-
-    private suspend fun seal(credential: Credential) =
-        withContext(dispatcher) { credential.toEntity(keystore) }
 
     private fun List<CredentialSummaryWithGroup>.toDomain(): List<CredentialSummary> =
         map { it.toDomain() }

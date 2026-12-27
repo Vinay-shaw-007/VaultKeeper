@@ -64,18 +64,11 @@ object DatabaseModule {
     private fun openVaultDatabase(context: Context, passphrase: ByteArray): VaultDatabase =
         Room.databaseBuilder(context, VaultDatabase::class.java, VaultDatabase.FILE_NAME)
             .openHelperFactory(SupportOpenHelperFactory(passphrase))
-            // LEARN: No .addMigrations here, and no fallbackToDestructiveMigration either -- and
-            // the second absence is the deliberate one.
-            //
-            // There is nothing to migrate *from* yet. The schema reached version 4 during
-            // development and was collapsed back to a single version 1 before the first release,
-            // because a migration carries a real user's data across a schema change and no version
-            // 1, 2 or 3 database had ever existed outside this repository's own devices.
-            //
-            // The app has shipped since, so that move is not available again: every schema change
-            // needs a Migration added here, because there are now databases in the world that this
-            // build did not create. The missing destructive fallback is what enforces it. A schema
-            // change without a migration fails loudly when the database opens, rather than
-            // silently emptying a vault the user cannot recover except from an export file.
+            // LEARN: No fallbackToDestructiveMigration, and that absence is deliberate. The app has
+            // shipped, so there are vaults in the world that this build did not create, and every
+            // schema change needs a step from the old one: an AutoMigration in VaultDatabase, or a
+            // Migration added here when data has to be moved. Without the fallback, forgetting one
+            // makes the database refuse to open. With it, the same mistake would silently empty a
+            // vault whose only other copy is an export file the user may never have made.
             .build()
 }

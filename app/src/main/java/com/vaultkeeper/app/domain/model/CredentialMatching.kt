@@ -19,6 +19,8 @@ data class DuplicateMatch(
     val existing: CredentialInfo,
     val matchedOnSiteName: Boolean,
     val matchedOnHost: Boolean,
+    /** It is the login autofill suggests in the app or on the site the candidate came from. */
+    val matchedOnPlace: Boolean = false,
 ) {
     /** Two matched criteria beat one; used to put the most convincing match in front of the user. */
     val strength: Int
@@ -50,8 +52,8 @@ object CredentialMatching {
     fun describeMatch(candidate: CredentialInfo, existing: CredentialInfo): DuplicateMatch? {
         if (!sameUsername(candidate.username, existing.username)) return null
 
-        val sameName = sameText(candidate.siteName, existing.siteName)
-        val sameHost = sameText(host(candidate.siteUrl), host(existing.siteUrl))
+        val sameName = isSameName(candidate, existing)
+        val sameHost = isSameHost(candidate, existing)
         if (!sameName && !sameHost) return null
 
         return DuplicateMatch(
@@ -60,6 +62,16 @@ object CredentialMatching {
             matchedOnHost = sameHost,
         )
     }
+
+    /** The rule without its username half: whether both are about the same site. */
+    fun isSamePlace(left: CredentialInfo, right: CredentialInfo): Boolean =
+        isSameName(left, right) || isSameHost(left, right)
+
+    private fun isSameName(left: CredentialInfo, right: CredentialInfo): Boolean =
+        sameText(left.siteName, right.siteName)
+
+    private fun isSameHost(left: CredentialInfo, right: CredentialInfo): Boolean =
+        sameText(host(left.siteUrl), host(right.siteUrl))
 
     /**
      * The registrable part of a URL, for comparison only.

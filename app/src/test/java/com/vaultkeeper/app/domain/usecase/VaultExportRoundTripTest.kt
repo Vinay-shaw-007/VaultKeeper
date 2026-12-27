@@ -1,5 +1,6 @@
 package com.vaultkeeper.app.domain.usecase
 
+import com.vaultkeeper.app.domain.autofill.AutofillLink
 import com.vaultkeeper.app.domain.export.InMemoryDocumentStore
 import com.vaultkeeper.app.domain.model.Credential
 import com.vaultkeeper.app.domain.model.CredentialGroup
@@ -136,6 +137,19 @@ class VaultExportRoundTripTest {
         // Resolved to a real row on this device, not carried over from the file.
         assertTrue("an imported group must have a local id", restored.getValue("Mail").group!!.id != 0L)
         assertEquals(null, restored.getValue("Loose").group)
+    }
+
+    @Test
+    fun `the places a login is remembered for survive the round trip`() = runTest {
+        val app = AutofillLink("com.bank.app", "certificate", webHost = "", label = "My Bank")
+        val site = AutofillLink("", "", webHost = "bank.com", label = "bank.com")
+        repository.stored.value = listOf(credential(1, "Bank", null, "alice", "pw").copy(links = listOf(app, site)))
+        export(PASSPHRASE)
+        repository.stored.value = emptyList()
+
+        import(URI, PASSPHRASE.toCharArray())
+
+        assertEquals(listOf(app, site), repository.stored.value.single().links)
     }
 
     @Test

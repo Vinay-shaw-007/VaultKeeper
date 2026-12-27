@@ -15,6 +15,9 @@ interface DocumentStore {
     /** Overwrites the document at [uri] with [bytes]. */
     fun write(uri: String, bytes: ByteArray)
 
-    /** Reads the document at [uri] whole. */
+    /** Reads the document at [uri] whole. Fails on one far too large to be anything of ours. */
     fun read(uri: String): ByteArray
+
+    /** Deletes the document at [uri]. False if whoever keeps it does not allow that. */
+    fun delete(uri: String): Boolean
 }

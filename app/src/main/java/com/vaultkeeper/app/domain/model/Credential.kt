@@ -1,5 +1,7 @@
 package com.vaultkeeper.app.domain.model
 
+import com.vaultkeeper.app.domain.autofill.AutofillLink
+
 // LEARN: The shared vocabulary every layer agrees on. It deliberately imports nothing from
 // Android or Room, which is what lets use-cases run in plain JVM unit tests with no emulator
 // and no Robolectric. Storage details (column names, @Entity, autoGenerate) stay in
@@ -33,6 +35,14 @@ data class Credential(
     override val group: CredentialGroup? = null,
     override val createdAtEpochMillis: Long = 0L,
     override val updatedAtEpochMillis: Long = 0L,
+    /**
+     * The apps and websites this login is remembered for.
+     *
+     * Here so that they travel with it, out through an export and in through an import. They are
+     * written when a credential is added and ignored when one is updated: saving an edit must not
+     * be able to forget them, and changing them goes through AutofillLinkRepository.
+     */
+    val links: List<AutofillLink> = emptyList(),
 ) : CredentialInfo {
 
     companion object {

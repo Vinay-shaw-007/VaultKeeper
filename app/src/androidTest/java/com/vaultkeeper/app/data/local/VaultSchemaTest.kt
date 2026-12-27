@@ -87,9 +87,9 @@ class VaultSchemaTest {
 
         val workId = groupDao.insert(GroupEntity(name = "Work", createdAt = 1))
         val personalId = groupDao.insert(GroupEntity(name = "Personal", createdAt = 2))
-        credentialDao.insert(credential("GitHub", workId))
-        credentialDao.insert(credential("Jira", workId))
-        credentialDao.insert(credential("Netflix", personalId))
+        credentialDao.insertAll(listOf(credential("GitHub", workId)))
+        credentialDao.insertAll(listOf(credential("Jira", workId)))
+        credentialDao.insertAll(listOf(credential("Netflix", personalId)))
 
         groupDao.deleteById(workId)
 
@@ -99,6 +99,75 @@ class VaultSchemaTest {
         assertNull(rows.single { it.credential.siteName == "Jira" }.group)
         assertEquals("Personal", rows.single { it.credential.siteName == "Netflix" }.group?.name)
 
+        database.close()
+    }
+
+    /**
+     * The other half of the delete policy: what is remembered about a credential goes with it.
+     *
+     * An orphan would do more than take up room. Ids are handed out again, so it would come to
+     * belong to whichever credential got that id next, and autofill would suggest that one instead.
+     */
+    @Test
+    fun deletingACredentialForgetsWhereItWasUsed() = runBlocking {
+        val database = openDatabase()
+        val credentialDao = database.credentialDao()
+        val linkDao = database.autofillLinkDao()
+
+        val link = AutofillLinkEntity(credentialId = 0, "com.bank", "certificate", webHost = "", "Bank")
+        val (bank, other) = credentialDao.insertWithLinks(
+            listOf(
+                NewCredentialRow(credential("Bank", null), listOf(link)),
+                NewCredentialRow(credential("Other", null), listOf(link.copy(webHost = "a.com"))),
+            ),
+        )
+        // The same place twice is one memory, not an error.
+        linkDao.insert(link.copy(credentialId = bank))
+        assertEquals(listOf(bank), linkDao.find("com.bank", "").map { it.credentialId })
+        assertEquals(1, credentialDao.getById(bank)?.links?.size)
+
+        // An edit is not a delete, and must not be implemented as one.
+        credentialDao.update(credential("Renamed", null).copy(id = bank))
+        assertEquals(1, linkDao.find("com.bank", "").size)
+
+        credentialDao.deleteById(bank)
+        assertEquals(emptyList<AutofillLinkEntity>(), linkDao.find("com.bank", ""))
+        assertEquals(listOf(other), linkDao.find("com.bank", "a.com").map { it.credentialId })
+
+        database.close()
+    }
+
+    /**
+     * A login saved from an app that Android was hiding, and what is filled in once it is not.
+     *
+     * On a device because of the last case: two rows becoming one is a primary key conflict, and
+     * what SQLite does about it is in the statement and not in any Kotlin.
+     */
+    @Test
+    fun recognisingAnAppFillsInOnlyWhatWasMissing() = runBlocking {
+        val database = openDatabase()
+        val credentialDao = database.credentialDao()
+        val linkDao = database.autofillLinkDao()
+        val hidden = AutofillLinkEntity(credentialId = 0, "com.bank", certificate = "", webHost = "", "com.bank")
+        val (unnamed, named) = credentialDao.insertWithLinks(
+            listOf(
+                NewCredentialRow(credential("com.bank", null), listOf(hidden)),
+                NewCredentialRow(credential("Savings", null), listOf(hidden, hidden.copy(certificate = "key"))),
+            ),
+        )
+
+        for (id in listOf(unnamed, named)) {
+            linkDao.recognise(AutofillLinkEntity(id, "com.bank", "key", webHost = "", "My Bank"))
+        }
+
+        assertEquals("My Bank", credentialDao.getById(unnamed)?.credential?.siteName)
+        assertEquals("Savings", credentialDao.getById(named)?.credential?.siteName)
+        for (id in listOf(unnamed, named)) {
+            assertEquals(
+                listOf(AutofillLinkEntity(id, "com.bank", "key", webHost = "", "My Bank")),
+                credentialDao.getById(id)?.links,
+            )
+        }
         database.close()
     }
 
@@ -114,7 +183,7 @@ class VaultSchemaTest {
 
         val bankingId = groupDao.insert(GroupEntity(name = "Banking", createdAt = 1))
         groupDao.insert(GroupEntity(name = "Empty", createdAt = 2))
-        database.credentialDao().insert(credential("Chase", bankingId))
+        database.credentialDao().insertAll(listOf(credential("Chase", bankingId)))
 
         val groups = groupDao.observeAllWithCounts().first()
         assertEquals(listOf("Banking", "Empty"), groups.map { it.name })
@@ -135,7 +204,7 @@ class VaultSchemaTest {
     fun aDatabaseCreatedByThisBuildReopensAndKeepsItsRows() = runBlocking {
         val first = openDatabase()
         val groupId = first.groupDao().insert(GroupEntity(name = "Banking", createdAt = 1))
-        first.credentialDao().insert(credential("Chase", groupId))
+        first.credentialDao().insertAll(listOf(credential("Chase", groupId)))
         first.close()
 
         val second = openDatabase()

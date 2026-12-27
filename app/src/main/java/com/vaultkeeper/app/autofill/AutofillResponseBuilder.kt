@@ -3,6 +3,8 @@ package com.vaultkeeper.app.autofill
 import android.content.Context
 import android.service.autofill.Dataset
 import android.service.autofill.FillResponse
+import android.service.autofill.SaveInfo
+import android.view.autofill.AutofillId
 import com.vaultkeeper.app.domain.model.Credential
 
 // LEARN: The two things this app ever says to an app that is being filled: "I am here", and then the
@@ -20,9 +22,12 @@ internal object AutofillResponseBuilder {
      *
      * Keep [label] short: the row is as wide as the field it hangs from, and about fourteen
      * characters survive on a narrow one. The badge beside it carries the name.
+     *
+     * With [offerToSave], Android will also ask whether to save whatever is typed into the form.
      */
-    fun offer(context: Context, form: ParsedForm, label: String): FillResponse =
+    fun offer(context: Context, form: ParsedForm, label: String, offerToSave: Boolean): FillResponse =
         FillResponse.Builder()
+            .apply { if (offerToSave) saveInfo(form)?.let(::setSaveInfo) }
             .addDataset(
                 AutofillPresentations.dataset(
                     context = context,
@@ -34,6 +39,39 @@ internal object AutofillResponseBuilder {
                 ),
             )
             .build()
+
+    /**
+     * What to watch, so that Android knows when there is a login to offer to save.
+     *
+     * Android compares each box with what autofill put in it and asks only if something else was
+     * typed, so filling a login from the vault does not lead to an offer to save it again.
+     *
+     * With no password box this is the first half of a login that asks for the username on a screen
+     * of its own. That is worth nothing yet, so the flag says to keep it and not to ask until the
+     * other half has been seen.
+     *
+     * Many apps are a single activity whose screens come and go inside it, and never tell Android
+     * that a form was sent. For those the sign is that the boxes have gone from the screen.
+     */
+    private fun saveInfo(form: ParsedForm): SaveInfo? {
+        val password = form.passwordId
+        if (password == null) {
+            val username = form.usernameId ?: return null
+            return SaveInfo.Builder(SaveInfo.SAVE_DATA_TYPE_USERNAME, arrayOf(username))
+                .setFlags(SaveInfo.FLAG_DELAY_SAVE)
+                .build()
+        }
+
+        val alsoWatch: List<AutofillId> = listOfNotNull(form.usernameId) + form.otherPasswordIds
+        return SaveInfo.Builder(
+            SaveInfo.SAVE_DATA_TYPE_USERNAME or SaveInfo.SAVE_DATA_TYPE_PASSWORD,
+            arrayOf(password),
+        )
+            .setFlags(SaveInfo.FLAG_SAVE_ON_ALL_VIEWS_INVISIBLE)
+            .setDescription("You can check it before it goes into your vault.")
+            .apply { if (alsoWatch.isNotEmpty()) setOptionalIds(alsoWatch.toTypedArray()) }
+            .build()
+    }
 
     /**
      * The answer once the user has picked [credential].

@@ -51,17 +51,19 @@ class VaultDatabaseEncryptionTest {
 
         // The DAO stores exactly what it is handed -- encryption is the repository's job, which is
         // covered by CredentialRepositoryImplTest. What is under test here is the storage layer.
-        val id = dao.insert(
-            CredentialEntity(
-                siteName = "Round trip",
-                siteUrl = null,
-                username = "vault@example.com",
-                encryptedPassword = "stored-payload",
-                groupId = null,
-                createdAt = 1_000L,
-                updatedAt = 1_000L,
-            )
-        )
+        val id = dao.insertAll(
+            listOf(
+                CredentialEntity(
+                    siteName = "Round trip",
+                    siteUrl = null,
+                    username = "vault@example.com",
+                    encryptedPassword = "stored-payload",
+                    groupId = null,
+                    createdAt = 1_000L,
+                    updatedAt = 1_000L,
+                ),
+            ),
+        ).single()
         val loaded = dao.getById(id)
 
         assertEquals("Round trip", loaded?.credential?.siteName)

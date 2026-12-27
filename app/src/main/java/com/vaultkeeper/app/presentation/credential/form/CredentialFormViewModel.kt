@@ -10,8 +10,10 @@ import com.vaultkeeper.app.domain.model.CredentialInfo
 import com.vaultkeeper.app.domain.model.CredentialMatching
 import com.vaultkeeper.app.domain.model.DuplicateMatch
 import com.vaultkeeper.app.domain.model.StoredCredential
+import com.vaultkeeper.app.domain.repository.AutofillLinkRepository
 import com.vaultkeeper.app.domain.repository.CredentialRepository
 import com.vaultkeeper.app.domain.usecase.AddCredentialUseCase
+import com.vaultkeeper.app.domain.usecase.FindAutofillCredentialsUseCase
 import com.vaultkeeper.app.domain.usecase.FindDuplicateCredentialsUseCase
 import com.vaultkeeper.app.domain.usecase.GetCredentialGroupsUseCase
 import com.vaultkeeper.app.domain.usecase.UpdateCredentialUseCase
@@ -85,11 +87,19 @@ data class DuplicatePrompt(
 // a plaintext password for as long as the form is open. That is bounded by the ViewModel being
 // scoped to this navigation entry: popping back to the list clears it. It is never written
 // anywhere in this form; the repository encrypts on the way to storage.
+//
+// It also serves a login that was just typed into another app (CredentialDraft). That is an add with
+// two differences. It is complete when it arrives, so the check for an entry like it runs at once
+// and not when Save is tapped. And updating that entry changes its password and nothing else: the
+// name in the draft is whatever the other app is called, and must not replace the one its owner
+// chose, or take it out of its group.
 @HiltViewModel
 class CredentialFormViewModel @Inject constructor(
     private val repository: CredentialRepository,
     private val addCredential: AddCredentialUseCase,
     private val findDuplicates: FindDuplicateCredentialsUseCase,
+    private val findForAutofill: FindAutofillCredentialsUseCase,
+    private val links: AutofillLinkRepository,
     private val updateCredential: UpdateCredentialUseCase,
     private val getCredentialGroups: GetCredentialGroupsUseCase,
     private val passwordGenerator: PasswordGenerator,
@@ -106,8 +116,13 @@ class CredentialFormViewModel @Inject constructor(
     private var editingId: Long? = null
     private var createdAt: Long = 0L
 
+    private var draft: CredentialDraft? = null
+
     /** Held across the dialog so the three answers act on exactly what was validated. */
     private var pendingCandidate: Credential? = null
+
+    /** What the existing entry would become if the answer is Update. */
+    private var pendingUpdate: Credential? = null
 
     // Collected for the whole life of the form rather than while-subscribed, because the picker
     // needs the list the instant it is opened and this ViewModel dies with the screen anyway.
@@ -175,6 +190,33 @@ class CredentialFormViewModel @Inject constructor(
         }
     }
 
+    /** Fills the form with a login that was typed elsewhere, once. */
+    fun prefill(draft: CredentialDraft) {
+        if (this.draft != null) return
+        this.draft = draft
+        _state.update {
+            it.copy(
+                siteName = draft.siteName,
+                siteUrl = draft.siteUrl,
+                username = draft.username,
+                password = draft.password,
+            )
+        }
+        _state.update { it.copy(loading = true) }
+        viewModelScope.launch {
+            // A page for changing a password rarely repeats the username. If there is only one login
+            // it can be, that is the one.
+            if (draft.username.isBlank()) {
+                findForAutofill(draft.target).singleOrNull()?.let { only ->
+                    _state.update { it.copy(username = only.username) }
+                }
+            }
+            val current = _state.value
+            val asked = current.canSave && askAboutLookAlike(buildCandidate(current))
+            if (!asked) _state.update { it.copy(loading = false) }
+        }
+    }
+
     fun onSiteNameChange(value: String) = _state.update { it.copy(siteName = value) }
 
     fun onUsernameChange(value: String) = _state.update { it.copy(username = value) }
@@ -205,50 +247,90 @@ class CredentialFormViewModel @Inject constructor(
         viewModelScope.launch {
             _state.update { it.copy(loading = true) }
             val candidate = buildCandidate(current)
-
-            val matches = findDuplicates(candidate)
-            if (matches.isEmpty()) {
-                persist(candidate)
-                return@launch
-            }
-
-            // Matching needs no password, but saying what an update would change does, so exactly
-            // one is decrypted: the entry the dialog is about to show. Null means it was deleted
-            // since the search ran, in which case there is no longer anything to warn about.
-            val primary = matches.first()
-            val stored = repository.getById(primary.existing.id)
-            if (stored == null) {
-                persist(candidate)
-                return@launch
-            }
-
-            pendingCandidate = candidate
-            _state.update {
-                it.copy(
-                    loading = false,
-                    duplicatePrompt = DuplicatePrompt(
-                        primary = primary,
-                        others = matches.size - 1,
-                        changes = CredentialMatching.changedFields(candidate, stored),
-                        // LEARN: Offered on add, withheld on edit, and the asymmetry is not an
-                        // oversight. On add, "update the existing one" is unambiguous: there is one
-                        // stored row and the typed values replace it. While editing row A into
-                        // something that collides with row B, it would mean writing A's content
-                        // over B -- leaving A unchanged and the user's edit unapplied -- or merging
-                        // the two, which silently deletes a credential. This app deletes nothing
-                        // silently (see the undo window and import's merge), so edit gets the
-                        // warning and the choice to proceed, not a destructive shortcut.
-                        canUpdate = editingId == null,
-                    ),
-                )
-            }
+            if (!askAboutLookAlike(candidate)) persist(candidate)
         }
     }
+
+    /**
+     * Puts up the dialog if the vault already has an entry like [candidate]. False if there is none.
+     */
+    private suspend fun askAboutLookAlike(candidate: Credential): Boolean {
+        val matches = lookAlikes(candidate)
+        if (matches.isEmpty()) return false
+
+        // Matching needs no password, but saying what an update would change does, so exactly
+        // one is decrypted: the entry the dialog is about to show. Null means it was deleted
+        // since the search ran, in which case there is no longer anything to warn about.
+        val primary = matches.first()
+        val stored = repository.getById(primary.existing.id) ?: return false
+        val update = updateOf(primary.existing, candidate)
+
+        pendingCandidate = candidate
+        pendingUpdate = update
+        _state.update {
+            it.copy(
+                loading = false,
+                duplicatePrompt = DuplicatePrompt(
+                    primary = primary,
+                    others = matches.size - 1,
+                    changes = CredentialMatching.changedFields(update, stored),
+                    // LEARN: Offered on add, withheld on edit, and the asymmetry is not an
+                    // oversight. On add, "update the existing one" is unambiguous: there is one
+                    // stored row and the typed values replace it. While editing row A into
+                    // something that collides with row B, it would mean writing A's content
+                    // over B -- leaving A unchanged and the user's edit unapplied -- or merging
+                    // the two, which silently deletes a credential. This app deletes nothing
+                    // silently (see the undo window and import's merge), so edit gets the
+                    // warning and the choice to proceed, not a destructive shortcut.
+                    canUpdate = editingId == null,
+                ),
+            )
+        }
+        return true
+    }
+
+    /**
+     * Entries that look like [candidate], most convincing first.
+     *
+     * For a login that came from another app, what autofill would suggest there is better evidence
+     * than any resemblance between names: the entry may be called something else entirely.
+     */
+    private suspend fun lookAlikes(candidate: Credential): List<DuplicateMatch> {
+        val alike = findDuplicates(candidate)
+        val target = draft?.target ?: return alike
+        val suggestedThere = findForAutofill(target)
+            .filter { it.username.trim().equals(candidate.username, ignoreCase = true) }
+            .map {
+                DuplicateMatch(
+                    existing = it,
+                    matchedOnSiteName = false,
+                    matchedOnHost = false,
+                    matchedOnPlace = true,
+                )
+            }
+        return (suggestedThere + alike).distinctBy { it.existing.id }
+    }
+
+    private fun updateOf(existing: CredentialInfo, candidate: Credential): Credential =
+        if (draft == null) {
+            candidate.copy(id = existing.id, createdAtEpochMillis = existing.createdAtEpochMillis)
+        } else {
+            Credential(
+                id = existing.id,
+                siteName = existing.siteName,
+                // Only where there was none, so that it is found by its address from now on.
+                siteUrl = existing.siteUrl?.ifBlank { null } ?: candidate.siteUrl,
+                username = existing.username,
+                password = candidate.password,
+                group = existing.group,
+                createdAtEpochMillis = existing.createdAtEpochMillis,
+            )
+        }
 
     /** Write the new credential anyway, duplicate or not -- two similar entries can be legitimate. */
     fun onSaveAnyway() {
         val candidate = pendingCandidate ?: return
-        pendingCandidate = null
+        forgetPending()
         _state.update { it.copy(duplicatePrompt = null, loading = true) }
 
         viewModelScope.launch { persist(candidate) }
@@ -262,26 +344,26 @@ class CredentialFormViewModel @Inject constructor(
      * years ago" survives. UpdateCredentialUseCase moves updatedAt forward.
      */
     fun onUpdateExisting() {
-        val candidate = pendingCandidate ?: return
-        val existing = _state.value.duplicatePrompt?.primary?.existing ?: return
-        pendingCandidate = null
+        val update = pendingUpdate ?: return
+        forgetPending()
         _state.update { it.copy(duplicatePrompt = null, loading = true) }
 
         viewModelScope.launch {
-            updateCredential(
-                candidate.copy(
-                    id = existing.id,
-                    createdAtEpochMillis = existing.createdAtEpochMillis,
-                ),
-            )
+            updateCredential(update)
+            draft?.link?.let { links.add(update.id, it) }
             _saved.emit(Unit)
         }
     }
 
     /** Back to the form with everything still typed in, so nothing is lost by looking. */
     fun onDismissDuplicate() {
-        pendingCandidate = null
+        forgetPending()
         _state.update { it.copy(duplicatePrompt = null, loading = false) }
+    }
+
+    private fun forgetPending() {
+        pendingCandidate = null
+        pendingUpdate = null
     }
 
     private suspend fun persist(candidate: Credential) {
@@ -301,6 +383,7 @@ class CredentialFormViewModel @Inject constructor(
         // Preserved rather than restamped -- the use-case refuses to invent a creation date, and
         // losing it would corrupt the "oldest updated" ordering.
         createdAtEpochMillis = createdAt,
+        links = listOfNotNull(draft?.link),
     )
 
     /**

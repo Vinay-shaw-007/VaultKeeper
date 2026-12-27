@@ -2,9 +2,11 @@ package com.vaultkeeper.app.presentation.autofill
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.vaultkeeper.app.domain.autofill.AutofillLink
 import com.vaultkeeper.app.domain.autofill.AutofillTarget
 import com.vaultkeeper.app.domain.model.Credential
 import com.vaultkeeper.app.domain.model.CredentialSummary
+import com.vaultkeeper.app.domain.repository.AutofillLinkRepository
 import com.vaultkeeper.app.domain.usecase.FindAutofillCredentialsUseCase
 import com.vaultkeeper.app.domain.usecase.RevealCredentialUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -30,6 +32,10 @@ data class AutofillPickerState(
     val opening: Boolean = false,
     /** The name of an entry that was picked and could not be read. */
     val unreadable: String? = null,
+    /** Whether there is a way to recognise this app or website again. */
+    val canRemember: Boolean = false,
+    /** Whether a login that did not match should be suggested here once it has been picked. */
+    val remember: Boolean = true,
 ) {
     /** Everything is listed: because the user asked, is searching, or because nothing matched. */
     val showingAll: Boolean get() = expanded || matched.isEmpty() || query.isNotBlank()
@@ -56,10 +62,15 @@ data class AutofillPickerState(
 // website is a guess that misses a predictable class of apps, most banks among them, so there has
 // to be a way to the whole vault. But a list presented as though it matched would teach people that
 // VaultKeeper vouches for the app asking, and it cannot.
+//
+// Picking from the full list is also the moment the guess can be put right, so what is picked there
+// is remembered for this app unless the user unticks the box. It can be taken back on the login's
+// own page.
 @HiltViewModel
 class AutofillPickerViewModel @Inject constructor(
     private val findCredentials: FindAutofillCredentialsUseCase,
     private val revealCredential: RevealCredentialUseCase,
+    private val links: AutofillLinkRepository,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(AutofillPickerState())
@@ -74,10 +85,15 @@ class AutofillPickerViewModel @Inject constructor(
 
     private var started = false
 
+    /** What would be stored to remember this place, or null if it cannot be. */
+    private var link: AutofillLink? = null
+
     /** Reads the vault for [target], once. */
-    fun load(target: AutofillTarget) {
+    fun load(target: AutofillTarget, appName: String?) {
         if (started) return
         started = true
+        link = AutofillLink.to(target, appName)
+        _state.update { it.copy(canRemember = link != null) }
         viewModelScope.launch {
             val matched = findCredentials(target)
             val all = findCredentials.all()
@@ -89,6 +105,8 @@ class AutofillPickerViewModel @Inject constructor(
 
     fun onShowAll() = _state.update { it.copy(expanded = true) }
 
+    fun onRememberChange(remember: Boolean) = _state.update { it.copy(remember = remember) }
+
     fun onPick(credential: CredentialSummary) {
         if (_state.value.opening) return
         _state.update { it.copy(opening = true, unreadable = null) }
@@ -97,8 +115,19 @@ class AutofillPickerViewModel @Inject constructor(
             if (revealed == null) {
                 _state.update { it.copy(opening = false, unreadable = credential.fullName) }
             } else {
+                remember(credential)
                 _picked.send(revealed)
             }
+        }
+    }
+
+    /** Stored before the login is handed over, because handing it over closes this screen. */
+    private suspend fun remember(credential: CredentialSummary) {
+        val link = link ?: return
+        val current = _state.value
+        when {
+            current.matched.any { it.id == credential.id } -> links.recognise(credential.id, link)
+            current.remember -> links.add(credential.id, link)
         }
     }
 }

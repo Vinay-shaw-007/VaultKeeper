@@ -15,10 +15,12 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.vaultkeeper.app.presentation.autofill.AutofillSettingsScreen
 import com.vaultkeeper.app.presentation.backup.VaultBackupScreen
 import com.vaultkeeper.app.presentation.credential.detail.CredentialDetailScreen
 import com.vaultkeeper.app.presentation.credential.form.CredentialFormScreen
 import com.vaultkeeper.app.presentation.credential.list.CredentialListScreen
+import com.vaultkeeper.app.presentation.csv.CsvImportScreen
 import com.vaultkeeper.app.presentation.group.GroupListScreen
 import com.vaultkeeper.app.presentation.lock.LockScreen
 import com.vaultkeeper.app.presentation.lock.SetPinScreen
@@ -127,6 +129,8 @@ private fun VaultGraph(navController: NavHostController, modifier: Modifier = Mo
                 onOpenBackup = { navController.navigate(VaultRoute.BACKUP) },
                 onOpenGroups = { navController.navigate(VaultRoute.GROUPS) },
                 onOpenSettings = { navController.navigate(VaultRoute.SETTINGS) },
+                onOpenAutofill = { navController.navigate(VaultRoute.AUTOFILL) },
+                onImportCsv = { navController.navigate(VaultRoute.IMPORT_CSV) },
             )
         }
 
@@ -159,7 +163,16 @@ private fun VaultGraph(navController: NavHostController, modifier: Modifier = Mo
             GroupListScreen(onBack = { navController.popBackStack() })
         }
         composable(VaultRoute.BACKUP) {
-            VaultBackupScreen(onBack = { navController.popBackStack() })
+            VaultBackupScreen(
+                onBack = { navController.popBackStack() },
+                onImportCsv = { navController.navigate(VaultRoute.IMPORT_CSV) },
+            )
+        }
+        composable(VaultRoute.IMPORT_CSV) {
+            CsvImportScreen(onDone = { navController.popBackStack() })
+        }
+        composable(VaultRoute.AUTOFILL) {
+            AutofillSettingsScreen(onBack = { navController.popBackStack() })
         }
         composable(VaultRoute.ADD) {
             CredentialFormScreen(

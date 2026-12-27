@@ -28,7 +28,7 @@ class AutofillMatchingTest {
 
     /** Every app that names a site here is taken to be a real browser; AutofillTargetTest is about the rest. */
     private fun target(packageName: String, site: String? = null) =
-        AutofillTarget.identify(packageName, site, browsers = { true })
+        AutofillTarget.identify(packageName, site, browsers = { true }, signers = { emptyList() })
 
     // ---- A reported web domain is the only signal that counts -------------------------------
 

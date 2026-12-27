@@ -54,29 +54,48 @@ import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 // Splitting them would duplicate the validation, the generator wiring and the save path, and the
 // duplicates would drift. The caller passes credentialId as a plain Long? rather than handing over
 // a NavBackStackEntry, which is what keeps this composable previewable.
+//
+// It is also what a login typed into another app is checked on before it is saved. [draft] is that
+// login and [header] says where it came from.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CredentialFormScreen(
     credentialId: Long?,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
+    onSaved: () -> Unit = onDone,
+    draft: CredentialDraft? = null,
+    header: (@Composable () -> Unit)? = null,
     viewModel: CredentialFormViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     LaunchedEffect(credentialId) { viewModel.load(credentialId) }
-    LaunchedEffect(Unit) { viewModel.saved.collect { onDone() } }
+    LaunchedEffect(draft) { draft?.let(viewModel::prefill) }
+    LaunchedEffect(Unit) { viewModel.saved.collect { onSaved() } }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
-                title = { Text(if (credentialId != null) "Edit credential" else "New credential") },
+                title = {
+                    Text(
+                        when {
+                            draft != null -> "Save this login"
+                            credentialId != null -> "Edit credential"
+                            else -> "New credential"
+                        },
+                    )
+                },
                 navigationIcon = {
+                    // A cross when this is drawn over another app, where there is nothing to go
+                    // back to but that app.
                     IconButton(onClick = onDone) {
                         Icon(
-                            painter = painterResource(R.drawable.ic_arrow_back),
-                            contentDescription = "Back",
+                            painter = painterResource(
+                                if (draft != null) R.drawable.ic_close else R.drawable.ic_arrow_back,
+                            ),
+                            contentDescription = if (draft != null) "Don't save" else "Back",
                         )
                     }
                 },
@@ -90,12 +109,18 @@ fun CredentialFormScreen(
 
         CredentialFormContent(
             state = state,
+            header = header,
+            // Until something else is typed, it is called by its package name.
+            siteNameHint = "Android hides this app's name. Type one you'll recognise."
+                .takeIf { draft != null && state.siteName == draft.target.packageName },
             onSiteNameChange = viewModel::onSiteNameChange,
             onSiteUrlChange = viewModel::onSiteUrlChange,
             onGroupChange = viewModel::onGroupChange,
             onUsernameChange = viewModel::onUsernameChange,
             onPasswordChange = viewModel::onPasswordChange,
-            onGeneratePassword = viewModel::onGeneratePassword,
+            // Not for a login that has just been used somewhere. That password is the one the other
+            // side knows, and a new one made up here would only stop it from working.
+            onGeneratePassword = if (draft == null) viewModel::onGeneratePassword else null,
             onSave = viewModel::onSave,
             // imePadding shortens the scrolling area to what is above the keyboard. Without it the
             // form believed it still had the whole screen, so Save sat behind the keyboard and
@@ -111,7 +136,11 @@ fun CredentialFormScreen(
                 prompt = prompt,
                 onUpdate = viewModel::onUpdateExisting,
                 onSaveAnyway = viewModel::onSaveAnyway,
-                onDismiss = viewModel::onDismissDuplicate,
+                onDismiss = {
+                    viewModel.onDismissDuplicate()
+                    // A login that is already stored exactly as it is leaves nothing to do here.
+                    if (draft != null && prompt.identical) onDone()
+                },
             )
         }
     }
@@ -125,9 +154,11 @@ private fun CredentialFormContent(
     onGroupChange: (CredentialGroup?) -> Unit,
     onUsernameChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
-    onGeneratePassword: () -> Unit,
+    onGeneratePassword: (() -> Unit)?,
     onSave: () -> Unit,
     modifier: Modifier = Modifier,
+    header: (@Composable () -> Unit)? = null,
+    siteNameHint: String? = null,
 ) {
     // Local, and deliberately not rememberSaveable: saved instance state is persisted by the
     // framework, and "the password is currently visible" is not worth writing to disk.
@@ -141,11 +172,13 @@ private fun CredentialFormContent(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        header?.invoke()
+
         OutlinedTextField(
             value = state.siteName,
             onValueChange = onSiteNameChange,
             label = { Text("Site name") },
-            supportingText = { Text("Optional") },
+            supportingText = { Text(siteNameHint ?: "Optional") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -222,8 +255,10 @@ private fun CredentialFormContent(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        OutlinedButton(onClick = onGeneratePassword, modifier = Modifier.fillMaxWidth()) {
-            Text("Generate password")
+        if (onGeneratePassword != null) {
+            OutlinedButton(onClick = onGeneratePassword, modifier = Modifier.fillMaxWidth()) {
+                Text("Generate password")
+            }
         }
 
         Button(
@@ -390,6 +425,8 @@ private fun DuplicateCredentialDialog(
 
 /** Says which criteria fired, because "this is a duplicate" without a reason is not checkable. */
 private fun matchExplanation(match: DuplicateMatch): String = when {
+    match.matchedOnPlace -> "VaultKeeper already has a login with this username here."
+
     match.matchedOnSiteName && match.matchedOnHost ->
         "The site name, the URL and the username all match an entry in your vault."
 

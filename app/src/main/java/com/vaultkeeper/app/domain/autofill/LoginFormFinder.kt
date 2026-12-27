@@ -7,8 +7,14 @@ package com.vaultkeeper.app.domain.autofill
  */
 data class FormField<out Id>(val id: Id, val kind: AutofillFieldKind, val webDomain: String?)
 
-/** The boxes to fill, and the site they belong to. At least one of the two ids is present. */
-data class LoginFields<out Id>(val usernameId: Id?, val passwordId: Id?, val webDomain: String?)
+/** The boxes to fill, and the site they belong to. At least one of the first two ids is present. */
+data class LoginFields<out Id>(
+    val usernameId: Id?,
+    val passwordId: Id?,
+    val webDomain: String?,
+    /** Further password boxes on the same page. Never filled, but watched when saving. */
+    val otherPasswordIds: List<Id> = emptyList(),
+)
 
 // LEARN: Choosing which boxes on a screen are the login form, and which website that form is from.
 //
@@ -43,6 +49,10 @@ object LoginFormFinder {
             usernameId = username?.id,
             passwordId = password?.id,
             webDomain = anchor.webDomain ?: domainsOnScreen.singleOrNull(),
+            otherPasswordIds = fields
+                .filter { it.kind == AutofillFieldKind.PASSWORD && it.webDomain == anchor.webDomain }
+                .drop(1)
+                .map { it.id },
         )
     }
 }

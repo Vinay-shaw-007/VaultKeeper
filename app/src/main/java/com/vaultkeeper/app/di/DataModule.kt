@@ -1,8 +1,10 @@
 package com.vaultkeeper.app.di
 
 import com.vaultkeeper.app.data.local.VaultConnection
+import com.vaultkeeper.app.data.repository.AutofillLinkRepositoryImpl
 import com.vaultkeeper.app.data.repository.CredentialRepositoryImpl
 import com.vaultkeeper.app.data.repository.GroupRepositoryImpl
+import com.vaultkeeper.app.domain.repository.AutofillLinkRepository
 import com.vaultkeeper.app.domain.repository.CredentialRepository
 import com.vaultkeeper.app.domain.repository.GroupRepository
 import com.vaultkeeper.app.security.KeystoreManager
@@ -36,4 +38,9 @@ object DataModule {
     @Singleton
     fun provideGroupRepository(vault: VaultConnection): GroupRepository =
         GroupRepositoryImpl(vault)
+
+    @Provides
+    @Singleton
+    fun provideAutofillLinkRepository(vault: VaultConnection): AutofillLinkRepository =
+        AutofillLinkRepositoryImpl(vault)
 }

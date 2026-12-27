@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 interface VaultTables {
     fun credentialDao(): CredentialDao
     fun groupDao(): GroupDao
+    fun autofillLinkDao(): AutofillLinkDao
 }
 
 /** An open database, paired with the only thing besides its tables that anyone does to it. */
