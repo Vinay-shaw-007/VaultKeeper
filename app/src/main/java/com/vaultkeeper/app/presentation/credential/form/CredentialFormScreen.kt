@@ -45,6 +45,7 @@ import com.vaultkeeper.app.domain.model.Credential
 import com.vaultkeeper.app.domain.model.CredentialField
 import com.vaultkeeper.app.domain.model.CredentialGroup
 import com.vaultkeeper.app.domain.model.DuplicateMatch
+import com.vaultkeeper.app.presentation.components.LoadingFields
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 
 // LEARN: One screen for add and edit, because the two differ only in whether fields start empty.
@@ -68,7 +69,7 @@ fun CredentialFormScreen(
         modifier = modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
-                title = { Text(if (state.editing) "Edit credential" else "New credential") },
+                title = { Text(if (credentialId != null) "Edit credential" else "New credential") },
                 navigationIcon = {
                     IconButton(onClick = onDone) {
                         Icon(
@@ -80,6 +81,11 @@ fun CredentialFormScreen(
             )
         },
     ) { innerPadding ->
+        if (credentialId != null && !state.stored) {
+            LoadingFields(modifier = Modifier.padding(innerPadding))
+            return@Scaffold
+        }
+
         CredentialFormContent(
             state = state,
             onSiteNameChange = viewModel::onSiteNameChange,

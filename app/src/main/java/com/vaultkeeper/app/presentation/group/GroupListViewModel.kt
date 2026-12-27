@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -42,7 +43,14 @@ class GroupListViewModel @Inject constructor(
     private val deleteGroup: DeleteGroupUseCase,
 ) : ViewModel() {
 
-    val groups: StateFlow<List<CredentialGroup>> = getCredentialGroups().stateIn(
+    private val _loaded = MutableStateFlow(false)
+
+    /** Whether [groups] has been read, so "No groups yet" is only said once that is known. */
+    val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
+
+    val groups: StateFlow<List<CredentialGroup>> = getCredentialGroups().onEach {
+        _loaded.value = true
+    }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(CACHE_TIMEOUT_MILLIS),
         initialValue = emptyList(),

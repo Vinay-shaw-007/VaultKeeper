@@ -35,6 +35,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vaultkeeper.app.R
 import com.vaultkeeper.app.domain.model.CredentialSummary
+import com.vaultkeeper.app.presentation.components.LoadingFields
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 
 // LEARN: Read-only by design. Editing lives behind an explicit action rather than in-place fields,
@@ -92,13 +93,15 @@ fun CredentialDetailScreen(
     ) { innerPadding ->
         val current = credential
         if (current == null) {
-            // Blank until the row has been read. "Not found" is a claim about the vault, and before
-            // the first read this screen has nothing to base it on.
+            // "Not found" is a claim about the vault, and before the first read this screen has
+            // nothing to base it on.
             if (loaded) {
                 Text(
                     text = "Credential not found.",
                     modifier = Modifier.padding(innerPadding).padding(16.dp),
                 )
+            } else {
+                LoadingFields(modifier = Modifier.padding(innerPadding))
             }
         } else {
             CredentialDetailContent(

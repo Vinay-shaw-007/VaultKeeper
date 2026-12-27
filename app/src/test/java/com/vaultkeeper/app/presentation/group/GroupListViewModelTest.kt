@@ -8,6 +8,7 @@ import com.vaultkeeper.app.domain.usecase.GetCredentialGroupsUseCase
 import com.vaultkeeper.app.domain.usecase.RenameGroupUseCase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -15,8 +16,10 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -49,6 +52,17 @@ class GroupListViewModelTest {
         renameGroup = RenameGroupUseCase(repository),
         deleteGroup = DeleteGroupUseCase(repository),
     )
+
+    @Test
+    fun `there being no groups is only claimed once they have been read`() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        assertFalse(viewModel.loaded.value)
+
+        backgroundScope.launch { viewModel.groups.collect { } }
+        runCurrent()
+
+        assertTrue(viewModel.loaded.value)
+    }
 
     @Test
     fun `creating a group adds it and closes the dialog`() = runTest(dispatcher) {

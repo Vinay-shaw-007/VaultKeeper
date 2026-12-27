@@ -46,6 +46,11 @@ data class CredentialFormState(
     val urlError: String? = null,
     val loading: Boolean = false,
     val editing: Boolean = false,
+    /**
+     * Whether the stored values are in the fields yet. Only means something when editing: until
+     * then the fields are blank, and showing them would look like an entry that had lost its data.
+     */
+    val stored: Boolean = false,
 ) {
     /** The URL is optional; a blank one is valid, a malformed one is not. */
     val canSave: Boolean
@@ -136,7 +141,7 @@ class CredentialFormViewModel @Inject constructor(
             _state.update { it.copy(loading = true, editing = true) }
             val existing = repository.getById(credentialId)
             if (existing == null) {
-                _state.update { it.copy(loading = false) }
+                _state.update { it.copy(loading = false, stored = true) }
                 return@launch
             }
             createdAt = existing.createdAtEpochMillis
@@ -153,6 +158,7 @@ class CredentialFormViewModel @Inject constructor(
                     urlError = null,
                     loading = false,
                     editing = true,
+                    stored = true,
                 )
             }
         }

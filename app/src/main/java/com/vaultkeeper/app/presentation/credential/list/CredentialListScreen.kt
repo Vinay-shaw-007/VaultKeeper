@@ -70,6 +70,7 @@ import com.vaultkeeper.app.R
 import com.vaultkeeper.app.autofill.AutofillSetup
 import com.vaultkeeper.app.domain.model.CredentialGroup
 import com.vaultkeeper.app.domain.model.CredentialSummary
+import com.vaultkeeper.app.presentation.components.LoadingCards
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 import androidx.compose.ui.tooling.preview.Preview
 import kotlinx.coroutines.delay
@@ -313,7 +314,7 @@ fun CredentialListScreen(
         Column(modifier = Modifier.padding(top = innerPadding.calculateTopPadding())) {
             // Only once the vault actually holds a group: a chip row reading "All" and nothing else
             // is a control that cannot do anything, taking height from the list to say so.
-            if (groups.isNotEmpty()) {
+            if (loaded && groups.isNotEmpty()) {
                 GroupFilterRow(
                     groups = groups,
                     selected = options.filter,
@@ -322,8 +323,7 @@ fun CredentialListScreen(
             }
 
             if (!loaded) {
-                // Nothing at all, on purpose. The first read takes a fraction of a second, which is
-                // long enough to see "No credentials yet" flash past and too short for a spinner.
+                LoadingCards(lines = CARD_LINES, header = options.grouped)
             } else if (credentials.isEmpty()) {
                 EmptyState(
                     filtered = searchQuery.isNotBlank() || options.filter != GroupFilter.All,
@@ -716,6 +716,9 @@ private fun GroupBadge(group: String) {
         )
     }
 }
+
+/** Heights of the four lines in a CredentialCard, so its placeholder is the same size. */
+private val CARD_LINES = listOf(24.dp, 20.dp, 16.dp, 24.dp)
 
 @Composable
 private fun EmptyState(filtered: Boolean, modifier: Modifier = Modifier) {

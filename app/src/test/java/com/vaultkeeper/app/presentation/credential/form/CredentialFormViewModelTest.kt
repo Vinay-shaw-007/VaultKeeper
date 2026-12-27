@@ -295,6 +295,19 @@ class CredentialFormViewModelTest {
     }
 
     @Test
+    fun `an edit form is not ready until the stored values are in it`() = runTest(dispatcher) {
+        repository.stored.value = listOf(storedDuplicate())
+        val viewModel = viewModel()
+
+        viewModel.load(9L)
+        assertFalse(viewModel.state.value.stored)
+        runCurrent()
+
+        assertTrue(viewModel.state.value.stored)
+        assertEquals(storedDuplicate().password, viewModel.state.value.password)
+    }
+
+    @Test
     fun `editing a credential does not flag it as a duplicate of itself`() = runTest(dispatcher) {
         repository.stored.value = listOf(storedDuplicate())
         val viewModel = viewModel()

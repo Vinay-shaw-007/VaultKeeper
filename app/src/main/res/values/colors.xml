@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        What the window shows before Compose draws, including behind the icon on the launch screen.
+        It has to be the same colour as the first screen or every launch starts with a flash, so
+        these files follow VaultKeeperTheme: the static scheme here, the wallpaper palette from
+        API 31, and from API 34 the exact system colour that dynamicColorScheme reads.
+    -->
+    <color name="window_background">#FEF7FF</color>
+</resources>

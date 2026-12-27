@@ -144,6 +144,9 @@ class CredentialListViewModel @Inject constructor(
 
     private var deletionJob: Job? = null
 
+    private val rowsRead = MutableStateFlow(false)
+    private val groupsRead = MutableStateFlow(false)
+
     /**
      * Every group in the vault, for the filter chips and so the screen knows whether to offer them.
      *
@@ -160,6 +163,7 @@ class CredentialListViewModel @Inject constructor(
      */
     val groups: StateFlow<List<CredentialGroup>> = getCredentialGroups()
         .onEach { available ->
+            groupsRead.value = true
             val filter = _options.value.filter
             if (filter is GroupFilter.InGroup && available.none { it.id == filter.groupId }) {
                 _options.update { it.copy(filter = GroupFilter.All) }
@@ -171,16 +175,18 @@ class CredentialListViewModel @Inject constructor(
             initialValue = emptyList(),
         )
 
-    private val _loaded = MutableStateFlow(false)
-
     /**
-     * Whether [credentials] has been read at least once.
+     * Whether [credentials] and [groups] have both been read at least once.
      *
      * An empty list means two different things, "your vault is empty" and "I have not looked yet",
      * and only this tells them apart. Opening an encrypted database takes a moment, and the
      * screen must not spend it telling someone with forty passwords that they have none.
+     *
+     * Both, because they are separate queries: drawing the rows first and the chips a moment later
+     * would push the whole list down just as it appeared.
      */
-    val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
+    val loaded: StateFlow<Boolean> = combine(rowsRead, groupsRead) { rows, groups -> rows && groups }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, initialValue = false)
 
     val credentials: StateFlow<List<CredentialSummary>> = combine(
         _searchQuery.flatMapLatest { query -> searchCredentials(query) },
@@ -190,7 +196,7 @@ class CredentialListViewModel @Inject constructor(
         options.sortOrder.sort(
             matches.filterNot { it.id == pending?.id }.filter { options.filter.matches(it) },
         )
-    }.onEach { _loaded.value = true }.stateIn(
+    }.onEach { rowsRead.value = true }.stateIn(
         scope = viewModelScope,
         // WhileSubscribed, not Eagerly: nothing should hold a database subscription open for a
         // screen nobody is looking at. The 5s grace keeps a rotation from re-querying.

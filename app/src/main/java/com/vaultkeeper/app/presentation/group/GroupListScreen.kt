@@ -39,6 +39,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vaultkeeper.app.R
 import com.vaultkeeper.app.domain.model.CredentialGroup
+import com.vaultkeeper.app.presentation.components.LoadingCards
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 
 // LEARN: Where groups are made. Keeping creation here rather than in the credential form is the
@@ -53,6 +54,7 @@ fun GroupListScreen(
     viewModel: GroupListViewModel = hiltViewModel(),
 ) {
     val groups by viewModel.groups.collectAsStateWithLifecycle()
+    val loaded by viewModel.loaded.collectAsStateWithLifecycle()
     val dialog by viewModel.dialog.collectAsStateWithLifecycle()
     val nameError by viewModel.nameError.collectAsStateWithLifecycle()
 
@@ -80,7 +82,9 @@ fun GroupListScreen(
             }
         },
     ) { innerPadding ->
-        if (groups.isEmpty()) {
+        if (!loaded) {
+            LoadingCards(lines = listOf(16.dp, 16.dp), modifier = Modifier.padding(innerPadding))
+        } else if (groups.isEmpty()) {
             EmptyState(modifier = Modifier.padding(innerPadding))
         } else {
             LazyColumn(

@@ -118,7 +118,11 @@ class CredentialListViewModelTest {
         assertFalse(viewModel.loaded.value)
 
         collecting(viewModel)
+        // The rows alone are not enough: the chips would arrive later and push the list down.
+        assertFalse(viewModel.loaded.value)
 
+        backgroundScope.launch { viewModel.groups.collect { } }
+        runCurrent()
         assertTrue(viewModel.loaded.value)
     }
 
