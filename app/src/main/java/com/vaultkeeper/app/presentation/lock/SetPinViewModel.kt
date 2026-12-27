@@ -4,11 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vaultkeeper.app.security.PinManager
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -26,21 +23,13 @@ class SetPinViewModel @Inject constructor(
     private val _saving = MutableStateFlow(false)
     val saving: StateFlow<Boolean> = _saving.asStateFlow()
 
-    private val _navigationEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-
-    /** One-shot "the PIN is stored, move on". SharedFlow for the reasons LockViewModel explains. */
-    val navigationEvent: SharedFlow<Unit> = _navigationEvent.asSharedFlow()
-
     fun savePin(raw: String) {
         if (_saving.value) return
         viewModelScope.launch {
             _saving.value = true
-            // setPin returns false only for a PIN below the minimum length, which the screen
-            // already blocks. Checked anyway: navigating on to the lock screen without a stored
-            // PIN would leave the user unable to get back in at all.
-            if (pinManager.setPin(raw)) {
-                _navigationEvent.emit(Unit)
-            }
+            // Success needs no announcement: setPin opens the session, and this screen goes away.
+            // It returns false only for a PIN below the minimum length, which the screen blocks.
+            pinManager.setPin(raw)
             _saving.value = false
         }
     }

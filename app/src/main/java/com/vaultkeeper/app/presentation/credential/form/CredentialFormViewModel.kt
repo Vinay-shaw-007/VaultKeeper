@@ -195,15 +195,24 @@ class CredentialFormViewModel @Inject constructor(
                 return@launch
             }
 
-            pendingCandidate = candidate
+            // Matching needs no password, but saying what an update would change does, so exactly
+            // one is decrypted: the entry the dialog is about to show. Null means it was deleted
+            // since the search ran, in which case there is no longer anything to warn about.
             val primary = matches.first()
+            val stored = repository.getById(primary.existing.id)
+            if (stored == null) {
+                persist(candidate)
+                return@launch
+            }
+
+            pendingCandidate = candidate
             _state.update {
                 it.copy(
                     loading = false,
                     duplicatePrompt = DuplicatePrompt(
                         primary = primary,
                         others = matches.size - 1,
-                        changes = CredentialMatching.changedFields(candidate, primary.existing),
+                        changes = CredentialMatching.changedFields(candidate, stored),
                         // LEARN: Offered on add, withheld on edit, and the asymmetry is not an
                         // oversight. On add, "update the existing one" is unambiguous: there is one
                         // stored row and the typed values replace it. While editing row A into

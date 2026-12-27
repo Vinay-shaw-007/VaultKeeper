@@ -2,18 +2,21 @@ package com.vaultkeeper.app.presentation.credential.detail
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import com.vaultkeeper.app.domain.model.Credential
-import com.vaultkeeper.app.security.SecureClipboard
+import com.vaultkeeper.app.domain.model.CredentialSummary
 import com.vaultkeeper.app.domain.repository.CredentialRepository
+import com.vaultkeeper.app.domain.usecase.RevealCredentialUseCase
+import com.vaultkeeper.app.security.SecureClipboard
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 // LEARN: Note what this ViewModel does *not* own: the 30-second clipboard countdown. It used to,
@@ -21,27 +24,36 @@ import javax.inject.Inject
 // copying silently cancelled the wipe and left the password on the clipboard indefinitely. The
 // timer now lives in the application-scoped SecureClipboard, and this class only asks for a copy.
 // The general rule it illustrates: a security deadline must outlive the UI that triggered it.
+//
+// It does not hold the password either. The screen used to receive it along with everything else,
+// so opening an entry to check its username put a decrypted password in memory for as long as the
+// screen was up. Now it is decrypted when someone taps the eye or the copy button, and not before.
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class CredentialDetailViewModel @Inject constructor(
     private val repository: CredentialRepository,
+    private val revealCredential: RevealCredentialUseCase,
     private val clipboard: SecureClipboard,
 ) : ViewModel() {
 
     private val credentialId = MutableStateFlow<Long?>(null)
+
+    private val _loaded = MutableStateFlow(false)
+
+    /** Whether [credential] has been read, so "not found" is never shown for "not read yet". */
+    val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
 
     // LEARN: Observed, not fetched once. A one-shot load looked fine until an edit was saved and
     // the user pressed back: this screen is still on the back stack, so its ViewModel survives and
     // kept showing the values from before the edit. Reading the row as a Flow means the same
     // Room-emits-on-write mechanism that drives the list also drives this screen, and there is no
     // "reload after editing" call for a future code path to forget.
-    val credential: StateFlow<Credential?> = credentialId
+    val credential: StateFlow<CredentialSummary?> = credentialId
         .filterNotNull()
         .flatMapLatest { id -> repository.observeById(id) }
+        .onEach { _loaded.value = true }
         .stateIn(
             scope = viewModelScope,
-            // Same reasoning as the list: this object holds a decrypted password, so the cache is
-            // released shortly after the screen stops observing it.
             started = SharingStarted.WhileSubscribed(CACHE_TIMEOUT_MILLIS),
             initialValue = null,
         )
@@ -60,9 +72,22 @@ class CredentialDetailViewModel @Inject constructor(
     }
 
     fun copyPassword() {
-        val password = credential.value?.password ?: return
-        clipboard.copySecret(password)
-        _message.value = "Password copied. Clipboard clears in 30s."
+        viewModelScope.launch {
+            val password = readPassword() ?: return@launch
+            clipboard.copySecret(password)
+            _message.value = "Password copied. Clipboard clears in 30s."
+        }
+    }
+
+    /**
+     * The password, for the caller to show or copy and then drop. Null, with a message for the
+     * user, when it cannot be read.
+     */
+    suspend fun readPassword(): String? {
+        val id = credentialId.value ?: return null
+        return revealCredential(id)?.password.also { password ->
+            if (password == null) _message.value = "This password could not be read."
+        }
     }
 
     fun consumeMessage() {

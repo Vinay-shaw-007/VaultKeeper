@@ -1,9 +1,11 @@
 package com.vaultkeeper.app.domain.repository
 
 import com.vaultkeeper.app.domain.model.Credential
+import com.vaultkeeper.app.domain.model.CredentialSummary
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
+import javax.crypto.AEADBadTagException
 
 /**
  * In-memory [CredentialRepository], shared by every test that needs a vault without a database.
@@ -21,28 +23,41 @@ class FakeCredentialRepository : CredentialRepository {
 
     val stored = MutableStateFlow<List<Credential>>(emptyList())
 
+    /** Every id whose password was decrypted, in order. Lists and searches must not add to it. */
+    val opened = mutableListOf<Long>()
+
+    /** Ids whose password will not decrypt, failing the way the Keystore does. */
+    val unreadable = mutableSetOf<Long>()
+
     private var nextId = 1L
 
-    override fun observeAll(): Flow<List<Credential>> = stored
+    override fun observeAll(): Flow<List<CredentialSummary>> =
+        stored.map { list -> list.map { it.summary() } }
 
-    override fun search(query: String): Flow<List<Credential>> = stored.map { list ->
+    override fun search(query: String): Flow<List<CredentialSummary>> = stored.map { list ->
         list.filter {
             it.siteName.contains(query, ignoreCase = true) ||
                 it.siteUrl.orEmpty().contains(query, ignoreCase = true) ||
                 it.username.contains(query, ignoreCase = true) ||
                 it.group?.name.orEmpty().contains(query, ignoreCase = true)
-        }
+        }.map { it.summary() }
     }
 
-    override fun observeById(id: Long): Flow<Credential?> =
-        stored.map { list -> list.find { it.id == id } }
+    override fun observeById(id: Long): Flow<CredentialSummary?> =
+        stored.map { list -> list.find { it.id == id }?.summary() }
 
-    override suspend fun getById(id: Long): Credential? = stored.value.find { it.id == id }
+    override suspend fun getSummaries(): List<CredentialSummary> = stored.value.map { it.summary() }
+
+    override suspend fun getById(id: Long): Credential? {
+        opened += id
+        if (id in unreadable) throw AEADBadTagException()
+        return stored.value.find { it.id == id }
+    }
 
     override suspend fun getAll(): List<Credential> = stored.value
 
-    override suspend fun findByUsername(username: String): List<Credential> =
-        stored.value.filter { it.username.equals(username, ignoreCase = true) }
+    override suspend fun findByUsername(username: String): List<CredentialSummary> =
+        stored.value.filter { it.username.equals(username, ignoreCase = true) }.map { it.summary() }
 
     override suspend fun add(credential: Credential): Long {
         stored.value += credential
@@ -62,4 +77,14 @@ class FakeCredentialRepository : CredentialRepository {
     override suspend fun delete(id: Long) {
         stored.value = stored.value.filterNot { it.id == id }
     }
+
+    private fun Credential.summary() = CredentialSummary(
+        id = id,
+        siteName = siteName,
+        siteUrl = siteUrl,
+        username = username,
+        group = group,
+        createdAtEpochMillis = createdAtEpochMillis,
+        updatedAtEpochMillis = updatedAtEpochMillis,
+    )
 }

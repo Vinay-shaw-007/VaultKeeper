@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,9 +35,11 @@ import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 // The two-entry flow lives in the composable rather than the ViewModel so the first PIN is held in
 // `remember` only: not in a ViewModel field, and not in rememberSaveable, which the framework would
 // write into saved instance state and persist to disk.
+//
+// There is no "done" callback. Creating the vault also opens it, so the vault screens replace this
+// one; asking for the PIN a third time, seconds after it was typed twice, proved nothing.
 @Composable
 fun SetPinScreen(
-    onPinSet: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: SetPinViewModel = hiltViewModel(),
 ) {
@@ -47,10 +48,6 @@ fun SetPinScreen(
     var pin by remember { mutableStateOf("") }
     var confirming by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(Unit) {
-        viewModel.navigationEvent.collect { onPinSet() }
-    }
 
     SetPinContent(
         confirming = confirming,

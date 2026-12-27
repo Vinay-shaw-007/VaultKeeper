@@ -1,14 +1,14 @@
 package com.vaultkeeper.app.domain.usecase
 
-import com.vaultkeeper.app.domain.model.Credential
+import com.vaultkeeper.app.domain.model.CredentialInfo
 import com.vaultkeeper.app.domain.model.CredentialMatching
 import com.vaultkeeper.app.domain.model.DuplicateMatch
 import com.vaultkeeper.app.domain.repository.CredentialRepository
 
 // LEARN: Two halves, split where the cost is. The username is fetched in SQL because equality on
 // one column is selective and every row SQLCipher hands back costs a page decryption -- pulling the
-// whole vault into Kotlin to compare four fields would decrypt everything to find nothing, on every
-// save. Host normalisation then happens here, in plain Kotlin, because "https://www.github.com/x"
+// whole vault into Kotlin to compare four fields would read everything to find nothing, on every
+// save. No password is decrypted either way, since matching never looks at one. Host normalisation then happens here, in plain Kotlin, because "https://www.github.com/x"
 // and "github.com" cannot be taught to SQLite without storing a second derived column and keeping
 // it in step with the first.
 //
@@ -25,7 +25,7 @@ class FindDuplicateCredentialsUseCase(
      * shared host is a fact about the site, while a shared name is whatever someone typed -- then
      * most recently updated. The UI shows the first and counts the rest.
      */
-    suspend operator fun invoke(candidate: Credential): List<DuplicateMatch> {
+    suspend operator fun invoke(candidate: CredentialInfo): List<DuplicateMatch> {
         if (candidate.username.isBlank()) return emptyList()
 
         return repository.findByUsername(candidate.username.trim())

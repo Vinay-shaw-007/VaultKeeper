@@ -37,7 +37,8 @@ spent, so every future build needs `versionCode = 2`, then 3.
 - Duplicate detection on save, with an explanation of *why* two entries matched
 - A password generator (16 characters from a 90-character alphabet — 103 bits)
 - Encrypted export and import, for moving a vault to a new phone
-- App lock: PIN or Class 3 fingerprint, with a persisted five-strike lockout
+- App lock: PIN or Class 3 fingerprint, with a persisted five-strike lockout, locking
+  itself after a minute in the background
 - A five-page first-run introduction
 - An autofill service that fills logins in other apps, behind the same lock
 
@@ -93,7 +94,8 @@ plaintext header bound in as additional authenticated data.
 **Other deliberate choices.** Android backup is off, so the vault is never uploaded
 to Google's cloud. `FLAG_SECURE` blocks screenshots and keeps vault content out of
 the recents thumbnail. Root detection gates the activity. Copied passwords are
-wiped from the clipboard after 30 seconds, app-wide rather than per-screen.
+wiped from the clipboard after 30 seconds, including while another app is in front;
+if Android has stopped VaultKeeper by then, it can take up to a minute or so.
 
 ## Building
 

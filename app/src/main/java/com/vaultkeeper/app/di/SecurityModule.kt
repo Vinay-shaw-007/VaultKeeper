@@ -1,12 +1,16 @@
 package com.vaultkeeper.app.di
 
 import android.content.Context
+import android.os.SystemClock
 import com.vaultkeeper.app.data.local.VaultDatabase
 import com.vaultkeeper.app.domain.export.DocumentStore
 import com.vaultkeeper.app.domain.export.VaultExportCodec
 import com.vaultkeeper.app.security.AndroidBiometricHelper
+import com.vaultkeeper.app.security.AndroidClipboardAccess
 import com.vaultkeeper.app.security.AndroidKeystoreKeyProvider
+import com.vaultkeeper.app.security.AutoLock
 import com.vaultkeeper.app.security.BiometricHelper
+import com.vaultkeeper.app.security.JobSchedulerWipeBackstop
 import com.vaultkeeper.app.security.KeyProvider
 import com.vaultkeeper.app.security.KeystoreManager
 import com.vaultkeeper.app.security.PasswordGenerator
@@ -24,7 +28,9 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import javax.inject.Singleton
 
 // LEARN: The security primitives are bound here rather than in DatabaseModule so the database is
@@ -48,6 +54,16 @@ object SecurityModule {
     @Provides
     @Singleton
     fun provideVaultSession(): VaultSession = VaultSession()
+
+    // Main.immediate, not Main: AutoLock is confined to the main thread, and a lock that is due
+    // should happen now rather than after whatever is already queued there.
+    @Provides
+    @Singleton
+    fun provideAutoLock(session: VaultSession): AutoLock = AutoLock(
+        session = session,
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+        elapsedMillis = SystemClock::elapsedRealtime,
+    )
 
     @Provides
     @Singleton
@@ -93,7 +109,11 @@ object SecurityModule {
     @Provides
     @Singleton
     fun provideSecureClipboard(@ApplicationContext context: Context): SecureClipboard =
-        SecureClipboard(context)
+        SecureClipboard(
+            clipboard = AndroidClipboardAccess(context),
+            backstop = JobSchedulerWipeBackstop(context),
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+        )
 
     @Provides
     @Singleton

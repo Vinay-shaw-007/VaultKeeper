@@ -1,6 +1,6 @@
 package com.vaultkeeper.app.domain.usecase
 
-import com.vaultkeeper.app.domain.model.Credential
+import com.vaultkeeper.app.domain.model.CredentialSummary
 import com.vaultkeeper.app.domain.repository.CredentialRepository
 import kotlinx.coroutines.flow.Flow
 
@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.Flow
 class SearchCredentialsUseCase(
     val repository: CredentialRepository,
 ) {
-    operator fun invoke(query: String): Flow<List<Credential>> {
+    operator fun invoke(query: String): Flow<List<CredentialSummary>> {
         val trimmed = query.trim()
         return if (trimmed.isEmpty()) repository.observeAll() else repository.search(trimmed)
     }

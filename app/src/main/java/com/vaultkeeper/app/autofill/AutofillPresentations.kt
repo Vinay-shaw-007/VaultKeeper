@@ -35,39 +35,45 @@ internal object AutofillPresentations {
         }
 
     /**
-     * A dataset that puts [username] and [password] into whichever of [form]'s fields exist.
+     * One row for [form], covering whichever of its fields exist.
      *
      * Both fields are optional because forms are: a site that asks for the password on a second
      * screen produces a request with only a password field, and one that has already remembered
      * the user produces the same. Filling only what is there is correct; a dataset with no fields
      * at all is never built, because the caller checks the form is fillable first.
+     *
+     * With an [unlock] sender this is an offer: [password] is null, and tapping the row sends the
+     * framework to that activity for a dataset that has it. Without one it is the answer. The
+     * username is present in both because the framework matches it against what the user has
+     * typed so far, and a row that has no value to match vanishes at the first keystroke.
      */
     fun dataset(
         context: Context,
         form: ParsedForm,
         label: String,
         username: String,
-        password: String,
+        password: String?,
+        unlock: IntentSender? = null,
     ): Dataset {
-        val builder = Dataset.Builder()
+        val builder = Dataset.Builder().setAuthentication(unlock)
+        val usernameValue = AutofillValue.forText(username)
+        // A null value is how the platform spells "this field belongs to the dataset, and you will
+        // get its value after authenticating".
+        val passwordValue = password?.let(AutofillValue::forText)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val presentations = Presentations.Builder()
                 .setMenuPresentation(row(context, label))
                 .build()
-            form.usernameId?.let { builder.setField(it, field(username, presentations)) }
-            form.passwordId?.let { builder.setField(it, field(password, presentations)) }
+            form.usernameId?.let { builder.setField(it, field(usernameValue, presentations)) }
+            form.passwordId?.let { builder.setField(it, field(passwordValue, presentations)) }
         } else {
             // A fresh RemoteViews per field: the framework parcels each one, and sharing a single
             // instance across fields is not part of the contract this API documents.
             @Suppress("DEPRECATION")
-            form.usernameId?.let {
-                builder.setValue(it, AutofillValue.forText(username), row(context, label))
-            }
+            form.usernameId?.let { builder.setValue(it, usernameValue, row(context, label)) }
             @Suppress("DEPRECATION")
-            form.passwordId?.let {
-                builder.setValue(it, AutofillValue.forText(password), row(context, label))
-            }
+            form.passwordId?.let { builder.setValue(it, passwordValue, row(context, label)) }
         }
         return builder.build()
     }
@@ -77,10 +83,10 @@ internal object AutofillPresentations {
      *
      * The framework shows [label] as a single row. Keep it short: the fill UI sizes itself to the
      * anchored field and truncates, and roughly fourteen characters survive on a narrow one, so
-     * "Unlock VaultKeeper" arrived on device as "Unlock VaultKe...". The badge carries the brand; tapping it launches [sender] and waits for that
-     * activity to hand back a response. Nothing about the vault crosses into this response, which
-     * is the point -- see VaultAutofillService for why the locked case cannot simply be an empty
-     * answer.
+     * "Unlock VaultKeeper" arrived on device as "Unlock VaultKe...". The badge carries the brand.
+     * Tapping it launches [sender] and waits for that activity to hand back a response. Nothing
+     * about the vault crosses into this one, which is the point -- see VaultAutofillService for why
+     * the locked case cannot simply be an empty answer.
      */
     fun requireUnlock(
         context: Context,
@@ -103,9 +109,9 @@ internal object AutofillPresentations {
     // Annotated rather than guarded: the signature names two API 33 types, so lint cannot infer
     // the version from the SDK_INT check at the call site.
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private fun field(value: String, presentations: Presentations): Field =
+    private fun field(value: AutofillValue?, presentations: Presentations): Field =
         Field.Builder()
-            .setValue(AutofillValue.forText(value))
+            .apply { value?.let(::setValue) }
             .setPresentations(presentations)
             .build()
 }

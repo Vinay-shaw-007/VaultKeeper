@@ -2,10 +2,12 @@ package com.vaultkeeper.app.presentation.credential.list
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.vaultkeeper.app.domain.model.Credential
 import com.vaultkeeper.app.domain.model.CredentialGroup
+import com.vaultkeeper.app.domain.model.CredentialInfo
+import com.vaultkeeper.app.domain.model.CredentialSummary
 import com.vaultkeeper.app.domain.usecase.DeleteCredentialUseCase
 import com.vaultkeeper.app.domain.usecase.GetCredentialGroupsUseCase
+import com.vaultkeeper.app.domain.usecase.RevealCredentialUseCase
 import com.vaultkeeper.app.domain.usecase.SearchCredentialsUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -32,7 +34,7 @@ enum class SortOrder(val label: String) {
     UPDATED_OLDEST("Oldest updated"),
     ;
 
-    fun sort(credentials: List<Credential>): List<Credential> = when (this) {
+    fun sort(credentials: List<CredentialSummary>): List<CredentialSummary> = when (this) {
         NAME_ASC -> credentials.sortedBy { it.displayName.lowercase() }
         NAME_DESC -> credentials.sortedByDescending { it.displayName.lowercase() }
         UPDATED_RECENT -> credentials.sortedByDescending { it.updatedAtEpochMillis }
@@ -57,7 +59,7 @@ sealed interface GroupFilter {
     /** Identified by id, not name, so a rename cannot silently empty the filtered list. */
     data class InGroup(val groupId: Long) : GroupFilter
 
-    fun matches(credential: Credential): Boolean = when (this) {
+    fun matches(credential: CredentialInfo): Boolean = when (this) {
         All -> true
         Ungrouped -> credential.group == null
         is InGroup -> credential.group?.id == groupId
@@ -89,7 +91,7 @@ data class ListOptions(
  */
 data class CredentialSection(
     val group: CredentialGroup?,
-    val credentials: List<Credential>,
+    val credentials: List<CredentialSummary>,
 ) {
 
     /**
@@ -127,6 +129,7 @@ class CredentialListViewModel @Inject constructor(
     private val searchCredentials: SearchCredentialsUseCase,
     private val getCredentialGroups: GetCredentialGroupsUseCase,
     private val deleteCredential: DeleteCredentialUseCase,
+    private val revealCredential: RevealCredentialUseCase,
 ) : ViewModel() {
 
     private val _searchQuery = MutableStateFlow("")
@@ -136,8 +139,8 @@ class CredentialListViewModel @Inject constructor(
     val options: StateFlow<ListOptions> = _options.asStateFlow()
 
     /** The credential awaiting the undo window, hidden from the list but not yet deleted. */
-    private val _pendingDeletion = MutableStateFlow<Credential?>(null)
-    val pendingDeletion: StateFlow<Credential?> = _pendingDeletion.asStateFlow()
+    private val _pendingDeletion = MutableStateFlow<CredentialSummary?>(null)
+    val pendingDeletion: StateFlow<CredentialSummary?> = _pendingDeletion.asStateFlow()
 
     private var deletionJob: Job? = null
 
@@ -168,7 +171,18 @@ class CredentialListViewModel @Inject constructor(
             initialValue = emptyList(),
         )
 
-    val credentials: StateFlow<List<Credential>> = combine(
+    private val _loaded = MutableStateFlow(false)
+
+    /**
+     * Whether [credentials] has been read at least once.
+     *
+     * An empty list means two different things, "your vault is empty" and "I have not looked yet",
+     * and only this tells them apart. Opening an encrypted database takes a moment, and the
+     * screen must not spend it telling someone with forty passwords that they have none.
+     */
+    val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
+
+    val credentials: StateFlow<List<CredentialSummary>> = combine(
         _searchQuery.flatMapLatest { query -> searchCredentials(query) },
         _options,
         _pendingDeletion,
@@ -176,11 +190,10 @@ class CredentialListViewModel @Inject constructor(
         options.sortOrder.sort(
             matches.filterNot { it.id == pending?.id }.filter { options.filter.matches(it) },
         )
-    }.stateIn(
+    }.onEach { _loaded.value = true }.stateIn(
         scope = viewModelScope,
-        // WhileSubscribed, not Eagerly: these objects hold decrypted passwords, so the cache is
-        // dropped shortly after the screen stops observing rather than living as long as the
-        // ViewModel. The 5s grace keeps a rotation from re-querying and re-decrypting.
+        // WhileSubscribed, not Eagerly: nothing should hold a database subscription open for a
+        // screen nobody is looking at. The 5s grace keeps a rotation from re-querying.
         started = SharingStarted.WhileSubscribed(CACHE_TIMEOUT_MILLIS),
         initialValue = emptyList(),
     )
@@ -254,7 +267,7 @@ class CredentialListViewModel @Inject constructor(
      * rather than resurrecting one -- which means an undo cannot fail, and the id, timestamps and
      * ciphertext are all preserved exactly.
      */
-    fun requestDelete(credential: Credential) {
+    fun requestDelete(credential: CredentialSummary) {
         // A second swipe while one is pending must commit the first, or it would be lost silently.
         commitPendingDeletionNow()
 
@@ -265,6 +278,14 @@ class CredentialListViewModel @Inject constructor(
             _pendingDeletion.value = null
         }
     }
+
+    /**
+     * The password for one row, or null if it cannot be read.
+     *
+     * Returned to the caller and never stored here. A revealed password belongs to the screen that
+     * is showing it, and has to disappear with that screen rather than live as long as this class.
+     */
+    suspend fun readPassword(id: Long): String? = revealCredential(id)?.password
 
     fun undoDelete() {
         deletionJob?.cancel()

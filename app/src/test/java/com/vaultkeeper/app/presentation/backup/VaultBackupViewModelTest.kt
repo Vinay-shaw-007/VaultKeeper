@@ -166,12 +166,12 @@ class VaultBackupViewModelTest {
     @Test
     fun `the gate cannot be skipped by calling exportTo directly`() = runTest(dispatcher) {
         // LEARN: The load-bearing test of this screen. The gate is worth nothing if the write can
-        // be reached without passing through it, so exportTo refuses to act unless the flow
-        // actually reached ChoosingDestination.
+        // be reached without passing through it, so exportTo has nothing to write until
+        // re-authentication has produced a sealed vault.
         pinManager.setPin(PIN)
         val viewModel = viewModel()
 
-        viewModel.exportTo(URI, STRONG_PASSPHRASE)
+        viewModel.exportTo(URI)
         runCurrent()
 
         assertTrue("A file was written without re-authentication", documents.files.isEmpty())
@@ -185,7 +185,7 @@ class VaultBackupViewModelTest {
         viewModel.beginExport(STRONG_PASSPHRASE, STRONG_PASSPHRASE)
         runCurrent()
 
-        viewModel.submitReauthPin(WRONG_PIN)
+        viewModel.submitReauthPin(WRONG_PIN, STRONG_PASSPHRASE)
         runCurrent()
 
         // Still waiting, and the failure is reported in the dialog rather than as a banner.
@@ -206,7 +206,7 @@ class VaultBackupViewModelTest {
 
         viewModel.beginExport(STRONG_PASSPHRASE, STRONG_PASSPHRASE)
         runCurrent()
-        viewModel.submitReauthPin(PIN)
+        viewModel.submitReauthPin(PIN, STRONG_PASSPHRASE)
         runCurrent()
 
         assertEquals(ExportStage.ChoosingDestination, viewModel.state.value.exportStage)
@@ -228,7 +228,7 @@ class VaultBackupViewModelTest {
         val viewModel = viewModel()
         viewModel.beginExport(STRONG_PASSPHRASE, STRONG_PASSPHRASE)
         runCurrent()
-        viewModel.submitReauthPin(PIN)
+        viewModel.submitReauthPin(PIN, STRONG_PASSPHRASE)
         runCurrent()
         assertEquals(ExportStage.ChoosingDestination, viewModel.state.value.exportStage)
 
@@ -238,7 +238,7 @@ class VaultBackupViewModelTest {
 
         assertEquals(ExportStage.Idle, viewModel.state.value.exportStage)
         // And the authentication does not carry over: writing now is refused again.
-        viewModel.exportTo(URI, STRONG_PASSPHRASE)
+        viewModel.exportTo(URI)
         runCurrent()
         assertTrue(documents.files.isEmpty())
     }
@@ -251,10 +251,10 @@ class VaultBackupViewModelTest {
         val viewModel = viewModel()
         viewModel.beginExport(STRONG_PASSPHRASE, STRONG_PASSPHRASE)
         runCurrent()
-        viewModel.submitReauthPin(PIN)
+        viewModel.submitReauthPin(PIN, STRONG_PASSPHRASE)
         runCurrent()
 
-        viewModel.exportTo(URI, STRONG_PASSPHRASE)
+        viewModel.exportTo(URI)
         runCurrent()
 
         assertEquals(FakeCodec.SEALED.toList(), documents.files.getValue(URI).toList())
@@ -273,16 +273,72 @@ class VaultBackupViewModelTest {
         val viewModel = viewModel()
         viewModel.beginExport(STRONG_PASSPHRASE, STRONG_PASSPHRASE)
         runCurrent()
-        viewModel.submitReauthPin(PIN)
+        val requested = mutableListOf<String>()
+        val collector = launch { viewModel.createDocumentRequest.collect { requested += it } }
+        viewModel.submitReauthPin(PIN, STRONG_PASSPHRASE)
         runCurrent()
 
-        viewModel.exportTo(URI, STRONG_PASSPHRASE)
-        runCurrent()
-
-        // An empty file would still look like a valid backup, which is worse than no file at all.
-        assertTrue(documents.files.isEmpty())
+        // An empty file would still look like a valid backup, which is worse than no file at all --
+        // so the picker, which creates the file, never opens.
+        assertTrue(requested.isEmpty())
+        assertEquals(ExportStage.Idle, viewModel.state.value.exportStage)
         assertTrue(viewModel.state.value.message!!.isError)
+        collector.cancel()
     }
+
+    @Test
+    fun `a vault that locks while the picker is open still exports`() = runTest(dispatcher) {
+        pinManager.setPin(PIN)
+        val viewModel = viewModel()
+        viewModel.beginExport(STRONG_PASSPHRASE, STRONG_PASSPHRASE)
+        runCurrent()
+        viewModel.submitReauthPin(PIN, STRONG_PASSPHRASE)
+        runCurrent()
+
+        // The user is still choosing a folder a minute later. Nothing readable is left to export
+        // from, and the screen that held the typed passphrase is gone.
+        session.lock()
+        repository.stored.value = emptyList()
+        viewModel.exportTo(URI)
+        runCurrent()
+
+        assertEquals(FakeCodec.SEALED.toList(), documents.files.getValue(URI).toList())
+        assertTrue(viewModel.state.value.message!!.text.contains("2 credentials"))
+    }
+
+    @Test
+    fun `the picker is still asked for when the screen comes back after sealing`() =
+        runTest(dispatcher) {
+            pinManager.setPin(PIN)
+            val viewModel = viewModel()
+            viewModel.beginExport(STRONG_PASSPHRASE, STRONG_PASSPHRASE)
+            runCurrent()
+            // Nobody is collecting: the user went to another app while the vault was being sealed.
+            viewModel.submitReauthPin(PIN, STRONG_PASSPHRASE)
+            runCurrent()
+
+            val requested = mutableListOf<String>()
+            val collector = launch { viewModel.createDocumentRequest.collect { requested += it } }
+            runCurrent()
+
+            assertEquals(1, requested.size)
+            collector.cancel()
+        }
+
+    @Test
+    fun `a destination that arrives with nothing sealed says the file is not a backup`() =
+        runTest(dispatcher) {
+            // What a killed app looks like: the picker's answer reaches a brand new ViewModel.
+            val viewModel = viewModel()
+
+            viewModel.exportTo(URI)
+            runCurrent()
+
+            assertEquals(
+                BackupMessage(VaultBackupViewModel.INTERRUPTED_MESSAGE, isError = true),
+                viewModel.state.value.message,
+            )
+        }
 
     @Test
     fun `a failed write is reported rather than crashing`() = runTest(dispatcher) {
@@ -291,10 +347,10 @@ class VaultBackupViewModelTest {
         val viewModel = viewModel()
         viewModel.beginExport(STRONG_PASSPHRASE, STRONG_PASSPHRASE)
         runCurrent()
-        viewModel.submitReauthPin(PIN)
+        viewModel.submitReauthPin(PIN, STRONG_PASSPHRASE)
         runCurrent()
 
-        viewModel.exportTo(URI, STRONG_PASSPHRASE)
+        viewModel.exportTo(URI)
         runCurrent()
 
         assertEquals(ExportStage.Idle, viewModel.state.value.exportStage)

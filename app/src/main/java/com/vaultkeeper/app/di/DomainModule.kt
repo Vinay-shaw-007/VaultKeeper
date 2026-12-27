@@ -15,6 +15,7 @@ import com.vaultkeeper.app.domain.usecase.GetCredentialGroupsUseCase
 import com.vaultkeeper.app.domain.usecase.GetCredentialsUseCase
 import com.vaultkeeper.app.domain.usecase.ImportVaultUseCase
 import com.vaultkeeper.app.domain.usecase.RenameGroupUseCase
+import com.vaultkeeper.app.domain.usecase.RevealCredentialUseCase
 import com.vaultkeeper.app.domain.usecase.SearchCredentialsUseCase
 import com.vaultkeeper.app.domain.usecase.UpdateCredentialUseCase
 import dagger.Module
@@ -76,6 +77,10 @@ object DomainModule {
     @Provides
     fun provideDeleteCredentialUseCase(repository: CredentialRepository): DeleteCredentialUseCase =
         DeleteCredentialUseCase(repository)
+
+    @Provides
+    fun provideRevealCredentialUseCase(repository: CredentialRepository): RevealCredentialUseCase =
+        RevealCredentialUseCase(repository)
 
     @Provides
     fun provideSearchCredentialsUseCase(repository: CredentialRepository): SearchCredentialsUseCase =

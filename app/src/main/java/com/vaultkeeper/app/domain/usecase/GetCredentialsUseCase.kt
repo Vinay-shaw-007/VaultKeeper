@@ -1,6 +1,6 @@
 package com.vaultkeeper.app.domain.usecase
 
-import com.vaultkeeper.app.domain.model.Credential
+import com.vaultkeeper.app.domain.model.CredentialSummary
 import com.vaultkeeper.app.domain.repository.CredentialRepository
 import kotlinx.coroutines.flow.Flow
 
@@ -12,5 +12,5 @@ import kotlinx.coroutines.flow.Flow
 class GetCredentialsUseCase(
     val repository: CredentialRepository,
 ) {
-    operator fun invoke(): Flow<List<Credential>> = repository.observeAll()
+    operator fun invoke(): Flow<List<CredentialSummary>> = repository.observeAll()
 }

@@ -21,11 +21,11 @@ import androidx.room.RoomDatabase
     version = 1,
     exportSchema = true,
 )
-abstract class VaultDatabase : RoomDatabase() {
+abstract class VaultDatabase : RoomDatabase(), VaultTables {
 
-    abstract fun credentialDao(): CredentialDao
+    abstract override fun credentialDao(): CredentialDao
 
-    abstract fun groupDao(): GroupDao
+    abstract override fun groupDao(): GroupDao
 
     companion object {
         const val FILE_NAME: String = "vaultkeeper.db"

@@ -1,6 +1,5 @@
 package com.vaultkeeper.app.autofill
 
-import android.app.PendingIntent
 import android.os.CancellationSignal
 import android.service.autofill.AutofillService
 import android.service.autofill.FillCallback
@@ -8,10 +7,11 @@ import android.service.autofill.FillRequest
 import android.service.autofill.FillResponse
 import android.service.autofill.SaveCallback
 import android.service.autofill.SaveRequest
+import com.vaultkeeper.app.domain.model.Credential
 import com.vaultkeeper.app.domain.usecase.FindAutofillCredentialsUseCase
+import com.vaultkeeper.app.security.AutoLock
 import com.vaultkeeper.app.security.PinManager
 import com.vaultkeeper.app.security.VaultSession
-import dagger.Lazy
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,24 +42,17 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class VaultAutofillService : AutofillService() {
 
-    // LEARN: Lazy, and this is load-bearing rather than an optimisation. Resolving this use-case
-    // pulls CredentialRepository, which pulls VaultDatabase, which DatabaseModule builds by calling
-    // session.requirePassphrase() -- and that throws when the vault is locked, on purpose, because
-    // "no unlock means no database" is enforced by construction here rather than by navigation.
-    //
-    // Hilt injects every field the moment this component is created, so a plain field turned that
-    // deliberate guard into a process-killing crash: the system binds this service as soon as it is
-    // the selected provider, onCreate threw IllegalStateException, and the whole app process died
-    // -- so the *launcher icon* stopped working while the vault was locked, which is every cold
-    // start. Lazy defers resolution to the first get(), which only happens after isUnlocked.
     @Inject
-    lateinit var findAutofillCredentials: Lazy<FindAutofillCredentialsUseCase>
+    lateinit var findAutofillCredentials: FindAutofillCredentialsUseCase
 
     @Inject
     lateinit var session: VaultSession
 
     @Inject
     lateinit var pinManager: PinManager
+
+    @Inject
+    lateinit var autoLock: AutoLock
 
     private val parser = AutofillStructureParser()
 
@@ -78,6 +71,10 @@ class VaultAutofillService : AutofillService() {
         cancellationSignal: CancellationSignal,
         callback: FillCallback,
     ) {
+        // This process may have been frozen since the app was last on screen, in which case the lock
+        // timer has not run and the vault only looks open.
+        autoLock.lockIfExpired()
+
         val form = parser.parse(request.fillContexts.map { it.structure })
 
         // No fields worth filling, or a request this app must not answer. onSuccess(null) is the
@@ -100,7 +97,7 @@ class VaultAutofillService : AutofillService() {
             callback.onSuccess(respond(form))
         }
         // The framework cancels when the user dismisses the form or types on. Without this the
-        // vault would keep being decrypted for a request whose answer nobody will read.
+        // vault would keep being read for a request whose answer nobody will see.
         cancellationSignal.setOnCancelListener { job.cancel() }
     }
 
@@ -112,43 +109,27 @@ class VaultAutofillService : AutofillService() {
      * apps that miss; AutofillResponseBuilder attaches the header that keeps this honest.
      */
     private suspend fun respond(form: ParsedForm): FillResponse? = runCatching {
-        val matched = findAutofillCredentials.get()(form.target)
+        val matched = findAutofillCredentials(form.target)
         if (matched.isNotEmpty()) {
             AutofillResponseBuilder.datasets(this, form, matched)
         } else {
-            AutofillResponseBuilder.datasets(this, form, findAutofillCredentials.get().all(), unmatched = true)
+            AutofillResponseBuilder.datasets(this, form, findAutofillCredentials.all(), unmatched = true)
         }
     }.getOrNull()
 
-    /**
-     * A response holding no vault data at all: one row that launches the unlock screen.
-     *
-     * The PendingIntent is mutable because the framework writes the session's own extras into it
-     * before sending, which is how AutofillUnlockActivity learns to reply with
-     * EXTRA_AUTHENTICATION_RESULT. FLAG_CANCEL_CURRENT rather than FLAG_UPDATE_CURRENT so a stale
-     * intent from an earlier form can never be reused against a later one.
-     */
-    private fun unlockChallenge(form: ParsedForm): FillResponse {
-        val intent = AutofillUnlockActivity.intent(this, form)
-        val pending = PendingIntent.getActivity(
-            this,
-            0,
-            intent,
-            PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE,
-        )
-
-        return FillResponse.Builder()
+    /** A response holding no vault data at all: one row that launches the unlock screen. */
+    private fun unlockChallenge(form: ParsedForm): FillResponse =
+        FillResponse.Builder()
             .also {
                 AutofillPresentations.requireUnlock(
                     context = this,
                     builder = it,
                     ids = form.autofillIds(),
-                    sender = pending.intentSender,
+                    sender = AutofillUnlockActivity.sender(this, form, Credential.NO_ID),
                     label = "Unlock vault",
                 )
             }
             .build()
-    }
 
     /**
      * onSaveRequest is required by the base class and deliberately declines every request.

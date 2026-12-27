@@ -16,7 +16,7 @@ package com.vaultkeeper.app.domain.model
 
 /** One existing credential that a candidate looks like, and what made them look alike. */
 data class DuplicateMatch(
-    val existing: Credential,
+    val existing: CredentialInfo,
     val matchedOnSiteName: Boolean,
     val matchedOnHost: Boolean,
 ) {
@@ -43,11 +43,11 @@ object CredentialMatching {
      * URL. Absence is not evidence of sameness -- treating it as such would make every unnamed
      * entry a duplicate of every other one the moment two shared a username.
      */
-    fun isDuplicate(candidate: Credential, existing: Credential): Boolean =
+    fun isDuplicate(candidate: CredentialInfo, existing: CredentialInfo): Boolean =
         describeMatch(candidate, existing) != null
 
     /** [isDuplicate], but reporting which criteria fired, for a dialog that has to explain itself. */
-    fun describeMatch(candidate: Credential, existing: Credential): DuplicateMatch? {
+    fun describeMatch(candidate: CredentialInfo, existing: CredentialInfo): DuplicateMatch? {
         if (!sameUsername(candidate.username, existing.username)) return null
 
         val sameName = sameText(candidate.siteName, existing.siteName)

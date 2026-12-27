@@ -2,4 +2,15 @@
 <resources>
 
     <style name="Theme.VaultKeeper" parent="android:Theme.Material.Light.NoActionBar" />
+
+    <!--
+        For AutofillUnlockActivity, which usually answers and finishes without drawing anything.
+        With an ordinary window every filled login would flash a blank white screen over the app
+        being filled. When it does have something to show, Compose paints an opaque background.
+    -->
+    <style name="Theme.VaultKeeper.Translucent">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
 </resources>

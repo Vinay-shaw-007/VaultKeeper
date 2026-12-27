@@ -9,23 +9,22 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.fragment.app.FragmentActivity
-import androidx.navigation.compose.rememberNavController
 import com.vaultkeeper.app.presentation.navigation.VaultKeeperNavHost
-import com.vaultkeeper.app.presentation.navigation.VaultRoute
 import com.vaultkeeper.app.security.PinManager
 import com.vaultkeeper.app.security.RootDetectionManager
-import com.vaultkeeper.app.security.SecureClipboard
 import com.vaultkeeper.app.security.RootStatus
+import com.vaultkeeper.app.security.VaultSession
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
 // LEARN: The single activity, deliberately thin -- it owns the window (edge-to-edge, theme, insets)
-// and nothing else; screen content and back-stack behaviour belong to the NavHost. Keeping one
-// activity means the lock state is process-wide rather than per-activity, so there is no second
-// entry point that could surface vault content without passing through LockScreen.
+// and hands VaultKeeperNavHost the one fact it needs, whether the vault is open. Screen content and
+// back-stack behaviour belong there.
 // The tamper check runs before setContent so a compromised device never composes vault UI at all --
 // returning early is what makes the guard meaningful, since a dialog drawn over a live screen can
 // be dismissed by an attacker who controls the device.
@@ -45,17 +44,7 @@ class MainActivity : FragmentActivity() {
     lateinit var pinManager: PinManager
 
     @Inject
-    lateinit var secureClipboard: SecureClipboard
-
-    /**
-     * Finishes a clipboard wipe whose 30-second deadline expired while the app was in the
-     * background. Android only permits clipboard access to the focused app, so this is the first
-     * moment such a wipe can succeed -- and this being the only activity makes it app-wide.
-     */
-    override fun onResume() {
-        super.onResume()
-        secureClipboard.retryPendingWipe()
-    }
+    lateinit var session: VaultSession
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -82,22 +71,13 @@ class MainActivity : FragmentActivity() {
             return
         }
 
-        // Decided once, before the graph is built, and never revisited for the life of the
-        // activity. Making it the NavHost's start destination -- rather than something LockScreen
-        // could navigate to -- is what guarantees PIN creation is reachable only when no PIN
-        // exists. isPinSet() reads a single preference, cheap enough for onCreate.
-        //
-        // The same single condition also chooses onboarding, which is why the first-run intro
-        // needs no "already seen" flag of its own: a stored PIN is the record that onboarding
-        // happened, so the two cannot disagree, and clearing app data correctly shows it again.
-        // Onboarding leads into SET_PIN, so the first run is onboarding -> set_pin -> lock -> list.
-        val startDestination =
-            if (pinManager.isPinSet()) VaultRoute.LOCK else VaultRoute.ONBOARDING
-
         enableEdgeToEdge()
         setContent {
             VaultKeeperTheme {
-                val navController = rememberNavController()
+                // collectAsState, not the lifecycle-aware version, so that a lock while the app is
+                // in the background is already known here when it comes back to draw.
+                val unlocked by session.unlocked.collectAsState()
+
                 // LEARN: contentWindowInsets = 0 here, and the reason is a bug this once caused.
                 // A Scaffold insets its content for the status and navigation bars. Every
                 // credential destination has its own Scaffold with a TopAppBar, which insets for
@@ -110,8 +90,8 @@ class MainActivity : FragmentActivity() {
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 ) { innerPadding ->
                     VaultKeeperNavHost(
-                        navController = navController,
-                        startDestination = startDestination,
+                        unlocked = unlocked,
+                        isPinSet = pinManager::isPinSet,
                         modifier = Modifier.padding(innerPadding),
                     )
                 }

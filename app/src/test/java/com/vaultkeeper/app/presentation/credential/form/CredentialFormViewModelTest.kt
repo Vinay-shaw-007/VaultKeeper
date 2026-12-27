@@ -190,6 +190,24 @@ class CredentialFormViewModelTest {
     }
 
     @Test
+    fun `a save opens only the password of the entry it warns about`() = runTest(dispatcher) {
+        // One email address on every entry is how most people live, so "every credential with this
+        // username" is the whole vault. Decrypting all of it took six seconds per 40 entries.
+        repository.stored.value = List(40) { index ->
+            storedDuplicate(id = 100L + index).copy(siteName = "Unrelated $index")
+        } + storedDuplicate(id = 9)
+        val viewModel = viewModel()
+        runCurrent()
+
+        fill(viewModel)
+        viewModel.onSave()
+        runCurrent()
+
+        assertEquals(9L, viewModel.state.value.duplicatePrompt?.primary?.existing?.id)
+        assertEquals(listOf(9L), repository.opened)
+    }
+
+    @Test
     fun `the prompt names the fields an update would rewrite`() = runTest(dispatcher) {
         repository.stored.value = listOf(storedDuplicate(group = production))
         val viewModel = viewModel()

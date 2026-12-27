@@ -12,10 +12,10 @@ package com.vaultkeeper.app.domain.model
 // within microseconds and merely look more careful than it is. The real protections are that this
 // value is never persisted in this form and never held past a screen's lifetime.
 data class Credential(
-    val id: Long = NO_ID,
-    val siteName: String,
-    val siteUrl: String? = null,
-    val username: String,
+    override val id: Long = NO_ID,
+    override val siteName: String,
+    override val siteUrl: String? = null,
+    override val username: String,
     val password: String,
     /**
      * The group this credential is filed under, or null for ungrouped.
@@ -30,14 +30,10 @@ data class Credential(
      * name entirely. That is deliberate -- it is what stops the old behaviour, where typing a name
      * into the credential form quietly invented a group, from coming back through another door.
      */
-    val group: CredentialGroup? = null,
-    val createdAtEpochMillis: Long = 0L,
-    val updatedAtEpochMillis: Long = 0L,
-) {
-
-    /** What the list shows as the heading: the name if there is one, else the URL. */
-    val displayName: String
-        get() = siteName.ifBlank { siteUrl.orEmpty().ifBlank { username } }
+    override val group: CredentialGroup? = null,
+    override val createdAtEpochMillis: Long = 0L,
+    override val updatedAtEpochMillis: Long = 0L,
+) : CredentialInfo {
 
     companion object {
         /** Id assigned to a credential that has not been persisted yet. */

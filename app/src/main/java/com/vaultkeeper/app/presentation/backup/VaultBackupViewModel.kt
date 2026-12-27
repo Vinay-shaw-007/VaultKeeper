@@ -7,16 +7,18 @@ import com.vaultkeeper.app.domain.usecase.ExportResult
 import com.vaultkeeper.app.domain.usecase.ExportVaultUseCase
 import com.vaultkeeper.app.domain.usecase.ImportResult
 import com.vaultkeeper.app.domain.usecase.ImportVaultUseCase
+import com.vaultkeeper.app.domain.usecase.SealResult
+import com.vaultkeeper.app.domain.usecase.SealedVault
 import com.vaultkeeper.app.security.BiometricHelper
 import com.vaultkeeper.app.security.BiometricResult
 import com.vaultkeeper.app.security.PinManager
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -31,10 +33,10 @@ enum class ExportStage {
     /** The passphrase was accepted; waiting for the user to prove who they are. */
     AwaitingReauth,
 
-    /** Re-authenticated; the system file picker is open. */
+    /** Re-authenticated and sealed; waiting for the system file picker. */
     ChoosingDestination,
 
-    /** Deriving the key, sealing the vault and writing the file. */
+    /** Deriving the key and sealing the vault, or writing the finished file. */
     Working,
 }
 
@@ -81,12 +83,22 @@ class VaultBackupViewModel @Inject constructor(
     /**
      * Asks the screen to open the system "create document" picker.
      *
-     * A SharedFlow, not a StateFlow, for the reason LockViewModel spells out: this is a one-shot
-     * event. A StateFlow would replay it to the next collector, so rotating the device mid-export
-     * would summon a second file picker on top of the first.
+     * One-shot, so not a StateFlow: that would replay it to the next collector, and rotating the
+     * device mid-export would summon a second file picker on top of the first. A Channel rather
+     * than the SharedFlow LockViewModel uses, because sealing a large vault takes several seconds
+     * and the user may have left by the time it ends. A SharedFlow drops an event nobody is
+     * collecting; a channel keeps this one until the screen is back in front.
      */
-    private val _createDocumentRequest = MutableSharedFlow<String>(extraBufferCapacity = 1)
-    val createDocumentRequest: SharedFlow<String> = _createDocumentRequest.asSharedFlow()
+    private val _createDocumentRequest = Channel<String>(Channel.CONFLATED)
+    val createDocumentRequest: Flow<String> = _createDocumentRequest.receiveAsFlow()
+
+    /**
+     * The encrypted export, held only while the file picker is open.
+     *
+     * Its presence is the proof that somebody re-authenticated: nothing but [sealExport] sets it.
+     * It is ciphertext, so holding it across a lock gives nothing away.
+     */
+    private var sealed: SealedVault? = null
 
     /** Lazy so a JVM test that never re-authenticates never touches BiometricManager. */
     val biometricAvailability: BiometricResult by lazy { biometricHelper.availability() }
@@ -112,6 +124,7 @@ class VaultBackupViewModel @Inject constructor(
 
     /** Abandons the export, e.g. the user dismissed the re-auth dialog or the file picker. */
     fun cancelExport() {
+        discardSealed()
         _state.value = _state.value.copy(
             exportStage = ExportStage.Idle,
             reauthError = null,
@@ -121,14 +134,14 @@ class VaultBackupViewModel @Inject constructor(
     /**
      * Re-authentication by PIN.
      *
-     * [pin] is a parameter and nothing else, exactly as in LockViewModel -- it is never assigned to
-     * a field, so it cannot outlive this call.
+     * [pin] and [passphrase] are parameters and nothing else, exactly as in LockViewModel -- neither
+     * is ever assigned to a field, so they cannot outlive this call.
      */
-    fun submitReauthPin(pin: String) {
+    fun submitReauthPin(pin: String, passphrase: String) {
         if (_state.value.exportStage != ExportStage.AwaitingReauth) return
         viewModelScope.launch {
             if (pinManager.verifyPin(pin)) {
-                onReauthenticated()
+                sealExport(passphrase)
             } else {
                 // Deliberately counts toward the same persisted lockout as the lock screen: this
                 // is a real PIN attempt, and letting it be unlimited here would hand an attacker a
@@ -139,7 +152,7 @@ class VaultBackupViewModel @Inject constructor(
     }
 
     /** Re-authentication by Class 3 biometric, unwrapping the same passphrase the PIN would. */
-    fun reauthWithBiometric(activity: FragmentActivity) {
+    fun reauthWithBiometric(activity: FragmentActivity, passphrase: String) {
         if (_state.value.exportStage != ExportStage.AwaitingReauth) return
         viewModelScope.launch {
             val cipher = pinManager.biometricUnlockCipher()
@@ -149,7 +162,7 @@ class VaultBackupViewModel @Inject constructor(
                     // unwrap the passphrase is not an authentication.
                     val ok = result.cipher?.let(pinManager::completeBiometricUnlock) == true
                     if (ok) {
-                        onReauthenticated()
+                        sealExport(passphrase)
                     } else {
                         _state.value = _state.value.copy(reauthError = BIOMETRIC_FAILED_MESSAGE)
                     }
@@ -170,22 +183,27 @@ class VaultBackupViewModel @Inject constructor(
     }
 
     /**
-     * Writes the export to the destination the user picked.
+     * Writes the export to the destination the user picked. Works while the vault is locked.
      *
-     * [passphrase] comes back from the screen rather than having been stashed across the picker
-     * round trip, which is what keeps it out of this class entirely.
+     * With nothing sealed there is nothing to write, which is what stops this being a way around
+     * the re-authentication gate. It also happens honestly: Android can kill the app while the
+     * picker is open, and the picker has already created the file by then, so say it is not a
+     * backup.
      */
-    fun exportTo(uri: String, passphrase: String) {
-        if (_state.value.exportStage != ExportStage.ChoosingDestination) return
+    fun exportTo(uri: String) {
+        val vault = sealed
+        if (vault == null) {
+            _state.value = _state.value.copy(
+                exportStage = ExportStage.Idle,
+                message = BackupMessage(INTERRUPTED_MESSAGE, isError = true),
+            )
+            return
+        }
+        sealed = null
         _state.value = _state.value.copy(exportStage = ExportStage.Working, message = null)
 
         viewModelScope.launch {
-            val characters = passphrase.toCharArray()
-            val result = try {
-                exportVault(uri, characters)
-            } finally {
-                characters.fill(' ')
-            }
+            val result = exportVault.write(uri, vault)
             _state.value = _state.value.copy(
                 exportStage = ExportStage.Idle,
                 message = result.toMessage(),
@@ -233,17 +251,44 @@ class VaultBackupViewModel @Inject constructor(
         _state.value = _state.value.copy(message = null)
     }
 
-    private suspend fun onReauthenticated() {
-        _state.value = _state.value.copy(
-            exportStage = ExportStage.ChoosingDestination,
-            reauthError = null,
-        )
-        _createDocumentRequest.emit(suggestedFileName())
+    /** Called only once somebody has re-authenticated: encrypts the vault, then asks where to put it. */
+    private suspend fun sealExport(passphrase: String) {
+        _state.value = _state.value.copy(exportStage = ExportStage.Working, reauthError = null)
+        val characters = passphrase.toCharArray()
+        val result = try {
+            exportVault.seal(characters)
+        } finally {
+            characters.fill(' ')
+        }
+        when (result) {
+            is SealResult.Sealed -> {
+                discardSealed()
+                sealed = result.vault
+                _state.value = _state.value.copy(exportStage = ExportStage.ChoosingDestination)
+                _createDocumentRequest.send(suggestedFileName())
+            }
+
+            SealResult.EmptyVault -> failExport("There is nothing to export yet.")
+            SealResult.PassphraseTooShort -> failExport(TOO_SHORT_MESSAGE)
+        }
     }
 
+    private fun failExport(reason: String) {
+        _state.value = _state.value.copy(
+            exportStage = ExportStage.Idle,
+            message = BackupMessage(reason, isError = true),
+        )
+    }
+
+    private fun discardSealed() {
+        sealed?.wipe()
+        sealed = null
+    }
+
+    override fun onCleared() = discardSealed()
+
     private fun validate(passphrase: String, confirmation: String): String? = when {
-        passphrase.length < ExportVaultUseCase.MIN_PASSPHRASE_LENGTH ->
-            "Use at least ${ExportVaultUseCase.MIN_PASSPHRASE_LENGTH} characters."
+        passphrase.length < ExportVaultUseCase.MIN_PASSPHRASE_LENGTH -> TOO_SHORT_MESSAGE
 
         passphrase != confirmation -> "The two passphrases do not match."
         else -> null
@@ -253,14 +298,6 @@ class VaultBackupViewModel @Inject constructor(
         is ExportResult.Exported -> BackupMessage(
             "Exported $count ${entries(count)}. Keep this file somewhere safe.",
             isError = false,
-        )
-
-        ExportResult.EmptyVault ->
-            BackupMessage("There is nothing to export yet.", isError = true)
-
-        ExportResult.PassphraseTooShort -> BackupMessage(
-            "Use at least ${ExportVaultUseCase.MIN_PASSPHRASE_LENGTH} characters.",
-            isError = true,
         )
 
         is ExportResult.WriteFailed -> BackupMessage(reason, isError = true)
@@ -298,6 +335,10 @@ class VaultBackupViewModel @Inject constructor(
         /** Opaque, so no app claims the file and no indexer tries to read it. */
         const val MIME_TYPE: String = "application/octet-stream"
 
+        const val TOO_SHORT_MESSAGE: String =
+            "Use at least ${ExportVaultUseCase.MIN_PASSPHRASE_LENGTH} characters."
+        const val INTERRUPTED_MESSAGE: String =
+            "The export was interrupted, so nothing was written to that file. Export again."
         const val WRONG_PIN_MESSAGE: String = "Incorrect PIN."
         const val NO_BIOMETRIC_MESSAGE: String = "No biometric enrolled — use your PIN."
         const val BIOMETRIC_FAILED_MESSAGE: String =

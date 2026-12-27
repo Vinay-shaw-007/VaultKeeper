@@ -34,7 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vaultkeeper.app.R
-import com.vaultkeeper.app.domain.model.Credential
+import com.vaultkeeper.app.domain.model.CredentialSummary
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 
 // LEARN: Read-only by design. Editing lives behind an explicit action rather than in-place fields,
@@ -51,6 +51,7 @@ fun CredentialDetailScreen(
     viewModel: CredentialDetailViewModel = hiltViewModel(),
 ) {
     val credential by viewModel.credential.collectAsStateWithLifecycle()
+    val loaded by viewModel.loaded.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -77,8 +78,8 @@ fun CredentialDetailScreen(
                     }
                 },
                 actions = {
-                    credential?.let { loaded ->
-                        IconButton(onClick = { onEdit(loaded.id) }) {
+                    credential?.let { current ->
+                        IconButton(onClick = { onEdit(current.id) }) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_edit),
                                 contentDescription = "Edit",
@@ -89,15 +90,20 @@ fun CredentialDetailScreen(
             )
         },
     ) { innerPadding ->
-        val loaded = credential
-        if (loaded == null) {
-            Text(
-                text = "Credential not found.",
-                modifier = Modifier.padding(innerPadding).padding(16.dp),
-            )
+        val current = credential
+        if (current == null) {
+            // Blank until the row has been read. "Not found" is a claim about the vault, and before
+            // the first read this screen has nothing to base it on.
+            if (loaded) {
+                Text(
+                    text = "Credential not found.",
+                    modifier = Modifier.padding(innerPadding).padding(16.dp),
+                )
+            }
         } else {
             CredentialDetailContent(
-                credential = loaded,
+                credential = current,
+                readPassword = viewModel::readPassword,
                 onCopyUsername = viewModel::copyUsername,
                 onCopyPassword = viewModel::copyPassword,
                 modifier = Modifier.padding(innerPadding),
@@ -108,12 +114,21 @@ fun CredentialDetailScreen(
 
 @Composable
 private fun CredentialDetailContent(
-    credential: Credential,
+    credential: CredentialSummary,
+    readPassword: suspend () -> String?,
     onCopyUsername: () -> Unit,
     onCopyPassword: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var passwordVisible by remember { mutableStateOf(false) }
+    // Decrypted when the eye is tapped and dropped when it is tapped again. `remember`, so it dies
+    // with this screen and is never written to saved instance state. Keyed on updatedAt as well, so
+    // an edit cannot leave the old password on show.
+    var password by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(passwordVisible, credential.updatedAtEpochMillis) {
+        password = if (passwordVisible) readPassword() else null
+        if (password == null) passwordVisible = false
+    }
 
     Column(
         modifier = modifier
@@ -134,7 +149,7 @@ private fun CredentialDetailContent(
             )
             Row(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = if (passwordVisible) credential.password else "••••••••••",
+                    text = password ?: "••••••••••",
                     style = MaterialTheme.typography.bodyLarge,
                     fontFamily = FontFamily.Monospace,
                     modifier = Modifier
@@ -142,8 +157,7 @@ private fun CredentialDetailContent(
                         // The "Password" label above already names the field, so this only has to
                         // carry the value -- and ten bullet characters are not a value.
                         .clearAndSetSemantics {
-                            contentDescription =
-                                if (passwordVisible) credential.password else "Hidden"
+                            contentDescription = password ?: "Hidden"
                         },
                 )
                 IconButton(onClick = { passwordVisible = !passwordVisible }) {
@@ -227,14 +241,14 @@ private fun DetailField(label: String, value: String) {
 private fun CredentialDetailContentPreview() {
     VaultKeeperTheme {
         CredentialDetailContent(
-            credential = Credential(
+            credential = CredentialSummary(
                 id = 1,
                 siteName = "GitHub",
                 siteUrl = "https://github.com",
                 username = "vinay@example.com",
-                password = "s3cr3t-p4ssw0rd",
                 updatedAtEpochMillis = System.currentTimeMillis() - DateUtils.HOUR_IN_MILLIS,
             ),
+            readPassword = { "s3cr3t-p4ssw0rd" },
             onCopyUsername = {},
             onCopyPassword = {},
         )

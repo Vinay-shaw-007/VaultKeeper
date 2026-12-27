@@ -16,7 +16,7 @@ data class GroupWithCount(
 
 // LEARN: Counting in SQL rather than in Kotlin. The manage screen needs "Banking - 4 credentials"
 // for every group at once, and the alternative -- loading the credentials and grouping them -- would
-// decrypt every row in the vault to render a screen that shows no credential at all. A LEFT JOIN
+// read every row in the vault to render a screen that shows no credential at all. A LEFT JOIN
 // with COUNT touches the index and returns integers.
 //
 // LEFT, not INNER: an empty group must still appear, with a count of zero. An inner join would make

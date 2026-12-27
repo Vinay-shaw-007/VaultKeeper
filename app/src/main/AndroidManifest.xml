@@ -82,8 +82,18 @@
             android:exported="false"
             android:excludeFromRecents="true"
             android:noHistory="true"
-            android:theme="@style/Theme.VaultKeeper"
+            android:theme="@style/Theme.VaultKeeper.Translucent"
             android:windowSoftInputMode="adjustResize" />
+
+        <!--
+            Clears a copied password from the clipboard if the app was frozen or killed before its
+            own timer could. BIND_JOB_SERVICE is held only by the system, so nothing else can start
+            it, and scheduling it needs no permission from the user.
+        -->
+        <service
+            android:name=".security.ClipboardWipeJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
 
 </manifest>

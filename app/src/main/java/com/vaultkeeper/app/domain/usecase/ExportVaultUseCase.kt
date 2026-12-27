@@ -17,6 +17,12 @@ import kotlinx.coroutines.withContext
 // this is the last boundary where a weak passphrase is still recoverable -- once the bytes are
 // written, nothing downstream can strengthen them.
 //
+// Sealing and writing are two calls because the system file picker sits between them, and the user
+// can stay in it for as long as they like -- long enough for the vault to lock. Sealing first means
+// the wait holds ciphertext and nothing else: writing needs neither the passphrase nor an open
+// vault. When it was one call after the picker, a lock in that gap lost the typed passphrase and
+// left an empty file that looked like a backup.
+//
 // The dispatcher is a constructor parameter for the same reason PinManager takes one: 600,000
 // rounds of PBKDF2 must not run on the main thread, and a test needs to put that work on its own
 // scheduler rather than race a real background thread.
@@ -29,28 +35,35 @@ class ExportVaultUseCase(
 ) {
 
     /**
-     * Seals the vault under [passphrase] and writes it to [uri].
+     * Encrypts the whole vault under [passphrase], in memory. Nothing is written yet.
      *
      * [passphrase] is a CharArray so the caller can zero it afterwards. It is read, never retained.
      */
-    suspend operator fun invoke(uri: String, passphrase: CharArray): ExportResult =
+    suspend fun seal(passphrase: CharArray): SealResult =
         withContext(dispatcher) {
             if (passphrase.size < MIN_PASSPHRASE_LENGTH) {
-                return@withContext ExportResult.PassphraseTooShort
+                return@withContext SealResult.PassphraseTooShort
             }
 
             val credentials = repository.getAll()
             // Nothing to protect, so write nothing. An empty file would still look like a valid
             // backup and leave the user believing their vault was saved somewhere.
-            if (credentials.isEmpty()) return@withContext ExportResult.EmptyVault
+            if (credentials.isEmpty()) return@withContext SealResult.EmptyVault
 
             // Every group, not only the ones in use: an empty group is still something the user
             // made, and a backup that quietly drops it does not restore the vault they had.
             val groupNames = groupRepository.getAll().map { it.name }
 
-            val bytes = codec.encrypt(credentials, groupNames, passphrase)
+            SealResult.Sealed(
+                SealedVault(codec.encrypt(credentials, groupNames, passphrase), credentials.size),
+            )
+        }
+
+    /** Writes [sealed] to [uri] and wipes it, whether or not the write worked. */
+    suspend fun write(uri: String, sealed: SealedVault): ExportResult =
+        withContext(dispatcher) {
             try {
-                documentStore.write(uri, bytes)
+                documentStore.write(uri, sealed.bytes)
             } catch (e: Exception) {
                 // Anything the Storage Access Framework can throw: a revoked permission, a
                 // removed SD card, a provider that died. Caught broadly and deliberately -- the
@@ -58,12 +71,10 @@ class ExportVaultUseCase(
                 // the file was not written rather than to crash the app holding their passwords.
                 return@withContext ExportResult.WriteFailed(e.message ?: "The file could not be written.")
             } finally {
-                // The sealed bytes are not secret without the passphrase, but they are still every
-                // password the user has. Same best-effort reasoning as VaultSession.lock().
-                bytes.fill(0)
+                sealed.wipe()
             }
 
-            ExportResult.Exported(credentials.size)
+            ExportResult.Exported(sealed.count)
         }
 
     companion object {
@@ -80,10 +91,25 @@ class ExportVaultUseCase(
     }
 }
 
-/** What an export attempt did, in terms the UI can render without re-deriving anything. */
+/** An encrypted copy of the vault that has not been written anywhere yet. */
+class SealedVault(val bytes: ByteArray, val count: Int) {
+
+    /**
+     * The sealed bytes are not secret without the passphrase, but they are still every password the
+     * user has. Same best-effort reasoning as VaultSession.lock().
+     */
+    fun wipe() = bytes.fill(0)
+}
+
+/** What sealing the vault did, in terms the UI can render without re-deriving anything. */
+sealed interface SealResult {
+    class Sealed(val vault: SealedVault) : SealResult
+    data object EmptyVault : SealResult
+    data object PassphraseTooShort : SealResult
+}
+
+/** What writing the sealed vault did. */
 sealed interface ExportResult {
     data class Exported(val count: Int) : ExportResult
-    data object EmptyVault : ExportResult
-    data object PassphraseTooShort : ExportResult
     data class WriteFailed(val reason: String) : ExportResult
 }

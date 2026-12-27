@@ -63,13 +63,13 @@ class PinManagerTest {
     @Test
     fun `the correct PIN unlocks the vault and yields the passphrase`() = runTest {
         pinManager.setPin("142857")
-        val created = session.requirePassphrase().copyOf()
+        val created = session.copyPassphrase()
         session.lock()
 
         assertTrue(pinManager.verifyPin("142857"))
 
         // Not merely "the check passed" -- the same 32 bytes came back out of the wrapping.
-        assertArrayEquals(created, session.requirePassphrase())
+        assertArrayEquals(created, session.copyPassphrase())
     }
 
     @Test
@@ -119,7 +119,7 @@ class PinManagerTest {
         val record = requireNotNull(store.pinWrapped)
         assertFalse(record.contains("142857"))
         assertNotEquals(
-            java.util.Base64.getEncoder().encodeToString(session.requirePassphrase()),
+            java.util.Base64.getEncoder().encodeToString(session.copyPassphrase()),
             record,
         )
     }

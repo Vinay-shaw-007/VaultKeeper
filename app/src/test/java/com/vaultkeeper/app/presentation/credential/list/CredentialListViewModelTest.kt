@@ -6,6 +6,7 @@ import com.vaultkeeper.app.domain.repository.FakeCredentialRepository
 import com.vaultkeeper.app.domain.repository.FakeGroupRepository
 import com.vaultkeeper.app.domain.usecase.DeleteCredentialUseCase
 import com.vaultkeeper.app.domain.usecase.GetCredentialGroupsUseCase
+import com.vaultkeeper.app.domain.usecase.RevealCredentialUseCase
 import com.vaultkeeper.app.domain.usecase.SearchCredentialsUseCase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -18,7 +19,9 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -73,6 +76,7 @@ class CredentialListViewModelTest {
         searchCredentials = SearchCredentialsUseCase(repository),
         getCredentialGroups = GetCredentialGroupsUseCase(groupRepository),
         deleteCredential = DeleteCredentialUseCase(repository),
+        revealCredential = RevealCredentialUseCase(repository),
     )
 
     /**
@@ -85,6 +89,37 @@ class CredentialListViewModelTest {
         backgroundScope.launch { viewModel.credentials.collect { } }
         runCurrent()
         return viewModel
+    }
+
+    @Test
+    fun `browsing decrypts nothing and revealing decrypts one row`() = runTest(dispatcher) {
+        val viewModel = collecting(viewModel())
+        viewModel.onSearchQueryChange("a")
+        runCurrent()
+        assertEquals(emptyList<Long>(), repository.opened)
+
+        assertEquals("pw-3", viewModel.readPassword(3))
+        assertEquals(listOf(3L), repository.opened)
+    }
+
+    @Test
+    fun `an unreadable password is reported as such and the list survives`() = runTest(dispatcher) {
+        repository.unreadable += 2
+        val viewModel = collecting(viewModel())
+
+        assertNull(viewModel.readPassword(2))
+        assertEquals(3, viewModel.credentials.value.size)
+    }
+
+    @Test
+    fun `the list is not called empty before it has been read`() = runTest(dispatcher) {
+        repository.stored.value = emptyList()
+        val viewModel = viewModel()
+        assertFalse(viewModel.loaded.value)
+
+        collecting(viewModel)
+
+        assertTrue(viewModel.loaded.value)
     }
 
     @Test
@@ -168,7 +203,7 @@ class CredentialListViewModelTest {
     fun `requestDelete hides the row immediately and commits after the undo window`() =
         runTest(dispatcher) {
             val viewModel = collecting(viewModel())
-            val target = repository.stored.value.first { it.id == 1L }
+            val target = viewModel.credentials.value.first { it.id == 1L }
 
             viewModel.requestDelete(target)
             runCurrent()
@@ -188,7 +223,7 @@ class CredentialListViewModelTest {
     @Test
     fun `undo inside the window restores the row and writes nothing`() = runTest(dispatcher) {
         val viewModel = collecting(viewModel())
-        val target = repository.stored.value.first { it.id == 1L }
+        val target = viewModel.credentials.value.first { it.id == 1L }
 
         viewModel.requestDelete(target)
         runCurrent()

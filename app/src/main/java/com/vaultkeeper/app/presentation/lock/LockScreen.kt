@@ -33,9 +33,13 @@ import com.vaultkeeper.app.security.BiometricResult
 import com.vaultkeeper.app.security.PinManager
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 
-// LEARN: The gate every session passes through, which is why it is a NavHost destination rather
-// than a dialog over the list -- a dialog leaves the credential list composed and screenshot-able
-// behind it.
+// LEARN: The gate every session passes through, which is why it replaces the vault screens rather
+// than being a dialog over them -- a dialog leaves the credential list composed behind it, where an
+// accessibility service can still read it.
+//
+// It does not navigate anywhere. A correct PIN opens VaultSession, and MainActivity shows the vault
+// because the session is open. onAuthenticated is for AutofillUnlockActivity, which has an answer to
+// send once the vault opens and so needs to be told.
 //
 // The entered digits live here, in `remember`, and are handed to the ViewModel only as a call
 // argument. Two deliberate consequences: the raw PIN is never a ViewModel field, and `remember`
@@ -44,8 +48,8 @@ import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 // plaintext PIN on disk.
 @Composable
 fun LockScreen(
-    onAuthenticated: () -> Unit,
     modifier: Modifier = Modifier,
+    onAuthenticated: () -> Unit = {},
     viewModel: LockViewModel = hiltViewModel(),
 ) {
     val authState by viewModel.authState.collectAsStateWithLifecycle()

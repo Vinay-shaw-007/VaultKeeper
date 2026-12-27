@@ -1,23 +1,28 @@
 package com.vaultkeeper.app.data.repository
 
-import com.vaultkeeper.app.data.local.CredentialDao
-import com.vaultkeeper.app.data.local.CredentialEntity
-import com.vaultkeeper.app.data.local.CredentialWithGroup
-import com.vaultkeeper.app.data.local.GroupEntity
+import com.vaultkeeper.app.data.local.FakeCredentialDao
+import com.vaultkeeper.app.data.local.FakeVaultTables
+import com.vaultkeeper.app.data.local.OpenVault
+import com.vaultkeeper.app.data.local.VaultConnection
 import com.vaultkeeper.app.domain.model.Credential
 import com.vaultkeeper.app.security.FakeKeyProvider
+import com.vaultkeeper.app.security.KeyProvider
 import com.vaultkeeper.app.security.KeystoreManager
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
+import com.vaultkeeper.app.security.VaultSession
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
-import javax.crypto.spec.SecretKeySpec
+import java.util.concurrent.Executors
+import javax.crypto.SecretKey
 
 /**
  * JVM unit test. The DAO is faked and the Keystore is substituted, but the encryption under test
@@ -26,68 +31,29 @@ import javax.crypto.spec.SecretKeySpec
  */
 class CredentialRepositoryImplTest {
 
-    /**
-     * In-memory stand-in for Room. Keeps every row it is given so writes can be inspected.
-     *
-     * It stores entities and stitches the group on the way out, which is exactly what Room does for
-     * a @Relation -- the fake holds the two tables separately, as the database does, rather than
-     * pretending a credential carries its group.
-     */
-    private class FakeCredentialDao : CredentialDao {
-        val rows = MutableStateFlow<List<CredentialEntity>>(emptyList())
-        val groups = MutableStateFlow<List<GroupEntity>>(emptyList())
-        private var nextId = 1L
+    /** Notes the thread of every Keystore operation. Each one costs about 150 ms on a real phone. */
+    private class RecordingKeyProvider : KeyProvider by FakeKeyProvider() {
+        private val key = FakeKeyProvider().getOrCreateKey()
+        val threads = mutableListOf<String>()
 
-        private fun CredentialEntity.joined() =
-            CredentialWithGroup(this, groups.value.find { it.id == groupId })
-
-        override fun observeAll(): Flow<List<CredentialWithGroup>> =
-            rows.map { list -> list.sortedBy { it.siteName.lowercase() }.map { it.joined() } }
-
-        override fun search(query: String): Flow<List<CredentialWithGroup>> = rows.map { list ->
-            list.filter {
-                it.siteName.contains(query, ignoreCase = true) ||
-                    it.siteUrl.orEmpty().contains(query, ignoreCase = true) ||
-                    it.username.contains(query, ignoreCase = true) ||
-                    groups.value.find { g -> g.id == it.groupId }
-                        ?.name.orEmpty().contains(query, ignoreCase = true)
-            }.map { it.joined() }
-        }
-
-        override fun observeById(id: Long): Flow<CredentialWithGroup?> =
-            rows.map { list -> list.find { it.id == id }?.joined() }
-
-        override suspend fun getById(id: Long): CredentialWithGroup? =
-            rows.value.find { it.id == id }?.joined()
-
-        override suspend fun getAll(): List<CredentialWithGroup> =
-            rows.value.sortedBy { it.siteName.lowercase() }.map { it.joined() }
-
-        override suspend fun findByUsername(username: String): List<CredentialWithGroup> =
-            rows.value.filter { it.username.equals(username, ignoreCase = true) }
-                .map { it.joined() }
-
-        override suspend fun insert(entity: CredentialEntity): Long {
-            val id = nextId++
-            rows.value += entity.copy(id = id)
-            return id
-        }
-
-        override suspend fun insertAll(entities: List<CredentialEntity>): List<Long> =
-            entities.map { insert(it) }
-
-        override suspend fun update(entity: CredentialEntity) {
-            rows.value = rows.value.map { if (it.id == entity.id) entity else it }
-        }
-
-        override suspend fun deleteById(id: Long) {
-            rows.value = rows.value.filterNot { it.id == id }
+        override fun getOrCreateKey(): SecretKey {
+            threads += Thread.currentThread().name
+            return key
         }
     }
 
     private val dao = FakeCredentialDao()
-    private val keystore = KeystoreManager(FakeKeyProvider())
-    private val repository = CredentialRepositoryImpl(dao, keystore)
+    private val keyProvider = RecordingKeyProvider()
+    private val session = VaultSession().apply { unlock(ByteArray(32)) }
+    private val vault = VaultConnection(
+        session = session,
+        open = { OpenVault(FakeVaultTables(dao)) { } },
+        scope = CoroutineScope(Dispatchers.Unconfined),
+    )
+    private val repository = repository(Dispatchers.Unconfined)
+
+    private fun repository(dispatcher: CoroutineDispatcher) =
+        CredentialRepositoryImpl(vault, KeystoreManager(keyProvider), dispatcher)
 
     private fun credential(
         id: Long = Credential.NO_ID,
@@ -119,7 +85,7 @@ class CredentialRepositoryImplTest {
     fun `a stored credential round-trips back to its plaintext password`() = runTest {
         repository.add(credential())
 
-        val loaded = repository.observeAll().first().single()
+        val loaded = requireNotNull(repository.getById(1))
 
         assertEquals(PLAINTEXT, loaded.password)
         assertEquals("GitHub", loaded.siteName)
@@ -138,7 +104,7 @@ class CredentialRepositoryImplTest {
         // A fresh IV per operation. Equal ciphertexts would let an observer of the database file
         // see which accounts share a password without decrypting anything.
         assertNotEquals(ciphertexts[0], ciphertexts[1])
-        assertEquals(listOf(PLAINTEXT, PLAINTEXT), repository.observeAll().first().map { it.password })
+        assertEquals(listOf(PLAINTEXT, PLAINTEXT), repository.getAll().map { it.password })
     }
 
     @Test
@@ -161,12 +127,11 @@ class CredentialRepositoryImplTest {
     }
 
     @Test
-    fun `search matches site name, url and username, and decrypts the hits`() = runTest {
+    fun `search matches site name, url and username`() = runTest {
         repository.add(credential(siteName = "GitHub"))
         repository.add(credential(siteName = "Bank"))
 
         assertEquals(1, repository.search("github").first().size)
-        assertEquals(PLAINTEXT, repository.search("github").first().single().password)
         // The username is shared by both rows and both urls end in example.com, so both match.
         assertEquals(2, repository.search("example.com").first().size)
         assertEquals(0, repository.search("nothing").first().size)
@@ -179,6 +144,51 @@ class CredentialRepositoryImplTest {
         repository.delete(id)
 
         assertEquals(0, repository.observeAll().first().size)
+    }
+
+    @Test
+    fun `listing, searching and matching never decrypt a password`() = runTest {
+        repeat(50) { repository.add(credential(siteName = "Site $it")) }
+        keyProvider.threads.clear()
+
+        assertEquals(50, repository.observeAll().first().size)
+        assertEquals(50, repository.search("site").first().size)
+        assertEquals(50, repository.getSummaries().size)
+        assertEquals(50, repository.findByUsername("vinay@example.com").size)
+        assertEquals("Site 0", repository.observeById(1).first()?.siteName)
+
+        // This was 50 on opening the list and 50 more per keystroke: 6.3 seconds of frozen screen
+        // for 40 entries on a phone whose Keystore takes 150 ms per password.
+        assertEquals(0, keyProvider.threads.size)
+    }
+
+    @Test
+    fun `opening one credential decrypts one password`() = runTest {
+        repeat(3) { repository.add(credential(siteName = "Site $it")) }
+        keyProvider.threads.clear()
+
+        repository.getById(2)
+
+        assertEquals(1, keyProvider.threads.size)
+    }
+
+    @Test
+    fun `encryption and decryption never run on the calling thread`() = runTest {
+        val executor = Executors.newSingleThreadExecutor { Thread(it, "keystore") }
+        try {
+            val repository = repository(executor.asCoroutineDispatcher())
+
+            val id = repository.add(credential())
+            repository.addAll(listOf(credential()))
+            repository.update(credential(id = id))
+            repository.getById(id)
+            repository.getAll()
+
+            assertEquals(6, keyProvider.threads.size)
+            assertTrue(keyProvider.threads.all { it.startsWith("keystore") })
+        } finally {
+            executor.shutdown()
+        }
     }
 
     private companion object {

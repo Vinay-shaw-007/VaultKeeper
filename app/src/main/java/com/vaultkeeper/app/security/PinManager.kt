@@ -35,7 +35,7 @@ class PinManager(
     suspend fun setPin(raw: String): Boolean {
         if (raw.length < MIN_PIN_LENGTH) return false
 
-        session.unlock(passphraseProvider.createVault(raw))
+        openSession(passphraseProvider.createVault(raw))
         return true
     }
 
@@ -52,13 +52,13 @@ class PinManager(
             store.writeFailedAttempts(failedAttempts + 1)
             return false
         }
-        session.unlock(passphrase)
         store.writeFailedAttempts(0)
 
         // Repairs the biometric path whenever it is missing -- a fingerprint enrolled after setup,
         // a key invalidated by an enrolment change, or a record an older build wrote that can no
         // longer be unwrapped. Wrapping needs no prompt, so this is silent.
         passphraseProvider.ensureBiometricEnrolled(passphrase)
+        openSession(passphrase)
         return true
     }
 
@@ -81,9 +81,17 @@ class PinManager(
             passphraseProvider.discardBiometricUnlock()
             return false
         }
-        session.unlock(passphrase)
         store.writeFailedAttempts(0)
+        openSession(passphrase)
         return true
+    }
+
+    // Always the last step of an unlock. The lock screen is taken off the display the moment the
+    // session opens, and its ViewModel is cancelled with it, so anything after this might not run.
+    // The session keeps its own copy, which leaves this one free to be wiped.
+    private fun openSession(passphrase: ByteArray) {
+        session.unlock(passphrase)
+        passphrase.fill(0)
     }
 
     /** Clears the failed-attempt counter, e.g. once a lockout has been served in full. */

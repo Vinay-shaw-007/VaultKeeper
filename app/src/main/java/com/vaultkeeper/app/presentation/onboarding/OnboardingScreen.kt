@@ -40,7 +40,7 @@ import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 import kotlinx.coroutines.launch
 
 // LEARN: The first screen a new install shows, and the only one in the app that sits ahead of the
-// lock. It is reachable *only* as the start destination MainActivity picks when no PIN exists,
+// lock. It is reachable *only* as the start destination LockedGraph picks when no PIN exists,
 // which is why it needs no stored "seen" flag: a vault that exists is proof onboarding happened,
 // so the two cannot desync, and clearing app data correctly shows it again. Keeping the condition
 // identical to the one that chooses SET_PIN is what makes that hold -- an independently persisted

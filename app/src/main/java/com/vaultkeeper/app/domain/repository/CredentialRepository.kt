@@ -1,6 +1,7 @@
 package com.vaultkeeper.app.domain.repository
 
 import com.vaultkeeper.app.domain.model.Credential
+import com.vaultkeeper.app.domain.model.CredentialSummary
 import kotlinx.coroutines.flow.Flow
 
 // LEARN: This interface sits in domain rather than data to invert the dependency arrow.
@@ -8,33 +9,42 @@ import kotlinx.coroutines.flow.Flow
 // with no Room or SQLCipher on the classpath and can be tested against a fake in milliseconds,
 // and replacing the storage engine later edits one class in data/repository without touching
 // a single use-case. Reads return Flow so the UI re-renders when the vault changes underneath it.
+//
+// LEARN: The return types say what each call costs. CredentialSummary has no password and is cheap
+// however many come back. Credential means the Keystore decrypted something, which on a phone with
+// a StrongBox chip takes about 150 ms each. Only two reads return it: getById, for the one
+// credential somebody asked for, and getAll, for the export whose whole job is reading everything.
+//
+// None of these fail while the vault is locked. They wait for an unlock -- see VaultConnection.
 interface CredentialRepository {
-    fun observeAll(): Flow<List<Credential>>
-    fun search(query: String): Flow<List<Credential>>
-    fun observeById(id: Long): Flow<Credential?>
+    fun observeAll(): Flow<List<CredentialSummary>>
+    fun search(query: String): Flow<List<CredentialSummary>>
+    fun observeById(id: Long): Flow<CredentialSummary?>
 
+    /** Every credential without its password, as a one-shot snapshot for autofill to match over. */
+    suspend fun getSummaries(): List<CredentialSummary>
+
+    /**
+     * Every credential stored under [username], compared case-insensitively.
+     *
+     * The narrow read behind duplicate detection. No passwords, because most people use one email
+     * address everywhere: "every credential with this username" is often the entire vault, and
+     * decrypting that to answer "is this one already here?" would freeze every save.
+     */
+    suspend fun findByUsername(username: String): List<CredentialSummary>
+
+    /** One credential with its password decrypted, or null if it is gone. */
     suspend fun getById(id: Long): Credential?
 
     /**
      * Every credential, decrypted, as a one-shot snapshot.
      *
      * A plain list rather than a Flow because the one caller -- export -- needs the vault as it is
-     * at the moment the user confirmed, not a subscription that would re-fire mid-write. Reads go
-     * through the same mapper as everything else, so this returns plaintext passwords: it is the
+     * at the moment the user confirmed, not a subscription that would re-fire mid-write. It is the
      * one method in the app that materialises the whole vault in the clear, and the only legitimate
      * reason to call it is to immediately re-encrypt under a passphrase the user just chose.
      */
     suspend fun getAll(): List<Credential>
-
-    /**
-     * Every credential stored under [username], compared case-insensitively.
-     *
-     * The narrow read behind duplicate detection: username equality is selective enough to keep the
-     * SQLCipher page decryptions proportional to real candidates, and the rest of the rule -- URL
-     * host normalisation -- is applied in Kotlin afterwards. Returns decrypted models like every
-     * other read here, because the caller has to compare passwords to say what an update changes.
-     */
-    suspend fun findByUsername(username: String): List<Credential>
 
     suspend fun add(credential: Credential): Long
 

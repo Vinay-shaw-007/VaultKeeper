@@ -47,6 +47,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,11 +68,12 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vaultkeeper.app.R
 import com.vaultkeeper.app.autofill.AutofillSetup
-import com.vaultkeeper.app.domain.model.Credential
 import com.vaultkeeper.app.domain.model.CredentialGroup
+import com.vaultkeeper.app.domain.model.CredentialSummary
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 import androidx.compose.ui.tooling.preview.Preview
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 // LEARN: The vault's front door once unlocked. Everything it renders comes from one StateFlow the
 // ViewModel derives with combine(), so this file contains no refresh logic at all -- adding,
@@ -89,6 +91,7 @@ fun CredentialListScreen(
     viewModel: CredentialListViewModel = hiltViewModel(),
 ) {
     val credentials by viewModel.credentials.collectAsStateWithLifecycle()
+    val loaded by viewModel.loaded.collectAsStateWithLifecycle()
     val sections by viewModel.sections.collectAsStateWithLifecycle()
     val collapsedSections by viewModel.collapsedSections.collectAsStateWithLifecycle()
     val groups by viewModel.groups.collectAsStateWithLifecycle()
@@ -98,12 +101,18 @@ fun CredentialListScreen(
 
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     var searching by remember { mutableStateOf(false) }
     var sortMenuOpen by remember { mutableStateOf(false) }
     var overflowOpen by remember { mutableStateOf(false) }
 
     // One row at a time may be revealed, and only for as long as the timer below allows.
     var revealedId by remember { mutableStateOf<Long?>(null) }
+
+    // The password that goes with it, once it has been decrypted. Kept with the id it belongs to
+    // rather than as a bare string: revealing B while A is showing changes revealedId a frame before
+    // this catches up, and a bare string would spend that frame showing the password of A on row B.
+    var revealed by remember { mutableStateOf<RevealedPassword?>(null) }
 
     // LEARN: "Updated 3 minutes ago" is derived from the current time, but a Compose row only
     // recomposes when its inputs change -- and a stored credential does not change just because
@@ -119,15 +128,26 @@ fun CredentialListScreen(
         }
     }
 
-    // LEARN: The auto-hide. LaunchedEffect is keyed on the revealed id, so the coroutine is
-    // cancelled and restarted whenever a different row is revealed -- revealing B while A is
-    // showing gives B a fresh 10 seconds instead of inheriting the remainder of A's. Leaving the
-    // screen cancels it too, which is why the reveal cannot outlive the composable.
+    // LEARN: Reveal and auto-hide. This is the only place on this screen a password is decrypted,
+    // and it is one row, because someone asked for that row. LaunchedEffect is keyed on the
+    // revealed id, so the coroutine is cancelled and restarted whenever a different row is revealed
+    // -- revealing B while A is showing gives B a fresh 10 seconds instead of inheriting the
+    // remainder of the time A had. Leaving the screen cancels it too, which is why the reveal
+    // cannot outlive the composable.
     LaunchedEffect(revealedId) {
-        if (revealedId != null) {
-            delay(REVEAL_DURATION_MILLIS)
+        revealed = null
+        val id = revealedId ?: return@LaunchedEffect
+        val password = viewModel.readPassword(id)
+        if (password == null) {
             revealedId = null
+            // Launched outside this effect, because clearing revealedId restarts it and would take a
+            // snackbar shown from in here down with it.
+            scope.launch { snackbarHostState.showSnackbar("This password could not be read.") }
+            return@LaunchedEffect
         }
+        revealed = RevealedPassword(id, password)
+        delay(REVEAL_DURATION_MILLIS)
+        revealedId = null
     }
 
     LaunchedEffect(pendingDeletion) {
@@ -301,7 +321,10 @@ fun CredentialListScreen(
                 )
             }
 
-            if (credentials.isEmpty()) {
+            if (!loaded) {
+                // Nothing at all, on purpose. The first read takes a fraction of a second, which is
+                // long enough to see "No credentials yet" flash past and too short for a spinner.
+            } else if (credentials.isEmpty()) {
                 EmptyState(
                     filtered = searchQuery.isNotBlank() || options.filter != GroupFilter.All,
                 )
@@ -315,7 +338,7 @@ fun CredentialListScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    val row: @Composable (Credential) -> Unit = { credential ->
+                    val row: @Composable (CredentialSummary) -> Unit = { credential ->
                         SwipeableCredentialRow(
                             credential = credential,
                             now = now,
@@ -323,6 +346,7 @@ fun CredentialListScreen(
                             // so it appears only in the flat list.
                             showGroup = !options.grouped,
                             revealed = revealedId == credential.id,
+                            password = revealed?.takeIf { it.credentialId == credential.id }?.value,
                             onToggleReveal = {
                                 revealedId = if (revealedId == credential.id) null else credential.id
                             },
@@ -355,7 +379,7 @@ fun CredentialListScreen(
  * LEARN: An extension on LazyListScope rather than a @Composable, because a LazyColumn's children
  * are not composables -- they are entries added to a scope, and only the ones near the viewport are
  * ever composed. Wrapping a section in a Column composable would defeat that: every row in every
- * group would compose at once, decrypting the whole vault to draw ten visible rows.
+ * group would compose at once to draw the ten that are visible.
  *
  * LEARN: The lambda takes an index it ignores, and that `_ ->` is load-bearing. The stickyHeader
  * overload whose content takes no argument is deprecated in Compose foundation 1.12.0 ("Please use
@@ -370,7 +394,7 @@ private fun LazyListScope.groupSection(
     section: CredentialSection,
     expanded: Boolean,
     onToggle: () -> Unit,
-    row: @Composable (Credential) -> Unit,
+    row: @Composable (CredentialSummary) -> Unit,
 ) {
     stickyHeader(key = section.key) { _ ->
         GroupHeader(
@@ -381,7 +405,7 @@ private fun LazyListScope.groupSection(
         )
     }
     // Collapsing removes the rows from the lazy list entirely rather than hiding them, so a
-    // collapsed group costs nothing to compose and, more to the point, decrypts nothing.
+    // collapsed group costs nothing to compose.
     if (expanded) {
         items(section.credentials, key = { it.id }) { credential -> row(credential) }
     }
@@ -554,10 +578,11 @@ private fun SearchField(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SwipeableCredentialRow(
-    credential: Credential,
+    credential: CredentialSummary,
     now: Long,
     showGroup: Boolean,
     revealed: Boolean,
+    password: String?,
     onToggleReveal: () -> Unit,
     onOpen: () -> Unit,
     onDelete: () -> Unit,
@@ -597,6 +622,7 @@ private fun SwipeableCredentialRow(
             now = now,
             showGroup = showGroup,
             revealed = revealed,
+            password = password,
             onToggleReveal = onToggleReveal,
             onOpen = onOpen,
         )
@@ -605,10 +631,11 @@ private fun SwipeableCredentialRow(
 
 @Composable
 private fun CredentialCard(
-    credential: Credential,
+    credential: CredentialSummary,
     now: Long,
     showGroup: Boolean,
     revealed: Boolean,
+    password: String?,
     onToggleReveal: () -> Unit,
     onOpen: () -> Unit,
 ) {
@@ -645,7 +672,7 @@ private fun CredentialCard(
                 Text(
                     // A fixed-width mask rather than the real length: showing eight dots for an
                     // eight-character password leaks its length to anyone glancing at the screen.
-                    text = if (revealed) credential.password else "••••••••••",
+                    text = password ?: "••••••••••",
                     style = MaterialTheme.typography.bodyMedium,
                     fontFamily = FontFamily.Monospace,
                     modifier = Modifier
@@ -657,11 +684,8 @@ private fun CredentialCard(
                         // tapped to reveal it, and speech is the only way a screen-reader user can
                         // read their own password at all.
                         .clearAndSetSemantics {
-                            contentDescription = if (revealed) {
-                                "Password, ${credential.password}"
-                            } else {
-                                "Password hidden"
-                            }
+                            contentDescription =
+                                if (password != null) "Password, $password" else "Password hidden"
                         },
                 )
             }
@@ -713,6 +737,9 @@ private fun EmptyState(filtered: Boolean, modifier: Modifier = Modifier) {
 private fun relativeUpdatedAt(epochMillis: Long, now: Long): String = "Updated " + DateUtils
     .getRelativeTimeSpanString(epochMillis, now, DateUtils.MINUTE_IN_MILLIS)
 
+/** A decrypted password and the row it was decrypted for. */
+private class RevealedPassword(val credentialId: Long, val value: String)
+
 private const val REVEAL_DURATION_MILLIS = 10_000L
 
 /** Coarse enough that it costs nothing, fine enough that "N minutes ago" is never far wrong. */
@@ -724,17 +751,17 @@ private fun CredentialCardPreview() {
     VaultKeeperTheme {
         CredentialCard(
             now = System.currentTimeMillis(),
-            credential = Credential(
+            credential = CredentialSummary(
                 id = 1,
                 siteName = "GitHub",
                 siteUrl = "https://github.com",
                 username = "vinay@example.com",
-                password = "s3cr3t-p4ssw0rd",
                 group = CredentialGroup(id = 1, name = "Production"),
                 updatedAtEpochMillis = System.currentTimeMillis() - 3 * DateUtils.DAY_IN_MILLIS,
             ),
             showGroup = true,
             revealed = false,
+            password = null,
             onToggleReveal = {},
             onOpen = {},
         )

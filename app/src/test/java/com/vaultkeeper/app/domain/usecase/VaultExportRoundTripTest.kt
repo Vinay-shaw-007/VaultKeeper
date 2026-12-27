@@ -32,10 +32,16 @@ class VaultExportRoundTripTest {
     private val documents = InMemoryDocumentStore()
     private val codec = AesGcmVaultExportCodec()
 
-    private val export =
+    private val exportVault =
         ExportVaultUseCase(repository, groups, codec, documents, Dispatchers.Unconfined)
     private val import =
         ImportVaultUseCase(repository, groups, codec, documents, Dispatchers.Unconfined)
+
+    /** Seal, then write: the two halves the file picker sits between. */
+    private suspend fun export(passphrase: String): ExportResult {
+        val sealed = exportVault.seal(passphrase.toCharArray()) as SealResult.Sealed
+        return exportVault.write(URI, sealed.vault)
+    }
 
     @Test
     fun `a vault survives export and import intact`() = runTest {
@@ -45,7 +51,7 @@ class VaultExportRoundTripTest {
             credential(3, "Émoji", "https://example.test", "béatrice", "sénha–🔐–значение"),
         )
 
-        val exported = export(URI, PASSPHRASE.toCharArray())
+        val exported = export(PASSPHRASE)
         assertEquals(ExportResult.Exported(3), exported)
 
         // A second device would start with an empty vault; emptying this one models that without
@@ -74,7 +80,7 @@ class VaultExportRoundTripTest {
     @Test
     fun `a wrong passphrase at import leaves the vault untouched`() = runTest {
         repository.stored.value = listOf(credential(1, "GitHub", null, "alice", "secret"))
-        export(URI, PASSPHRASE.toCharArray())
+        export(PASSPHRASE)
         val before = repository.stored.value
 
         val result = import(URI, "the wrong passphrase entirely".toCharArray())
@@ -88,7 +94,7 @@ class VaultExportRoundTripTest {
         // The documented merge semantics, pinned. Importing twice is a mistake a user can see and
         // undo; the alternative -- a restore that wipes first -- is one they cannot.
         repository.stored.value = listOf(credential(1, "GitHub", null, "alice", "secret"))
-        export(URI, PASSPHRASE.toCharArray())
+        export(PASSPHRASE)
 
         import(URI, PASSPHRASE.toCharArray())
         import(URI, PASSPHRASE.toCharArray())
@@ -100,11 +106,8 @@ class VaultExportRoundTripTest {
     fun `an export refuses a passphrase below the minimum`() = runTest {
         repository.stored.value = listOf(credential(1, "GitHub", null, "alice", "secret"))
 
-        val result = export(URI, "1234".toCharArray())
-
-        // The backstop behind the UI check: no file is written at all.
-        assertEquals(ExportResult.PassphraseTooShort, result)
-        assertTrue(documents.files.isEmpty())
+        // The backstop behind the UI check: there is nothing sealed, so nothing can be written.
+        assertEquals(SealResult.PassphraseTooShort, exportVault.seal("1234".toCharArray()))
     }
 
 
@@ -117,7 +120,7 @@ class VaultExportRoundTripTest {
             credential(2, "Loose", null, "bob", "pw"),
         )
 
-        assertEquals(ExportResult.Exported(2), export(URI, PASSPHRASE.toCharArray()))
+        assertEquals(ExportResult.Exported(2), export(PASSPHRASE))
 
         // A fresh device: no credentials and no groups at all.
         repository.stored.value = emptyList()
@@ -142,7 +145,7 @@ class VaultExportRoundTripTest {
             credential(1, "Mail", null, "alice", "pw")
                 .copy(group = CredentialGroup(id = 4, name = "Work")),
         )
-        export(URI, PASSPHRASE.toCharArray())
+        export(PASSPHRASE)
         repository.stored.value = emptyList()
 
         // Renamed to a different case in between, which is what a second device would plausibly

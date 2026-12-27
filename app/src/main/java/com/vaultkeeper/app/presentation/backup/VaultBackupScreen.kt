@@ -44,7 +44,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.vaultkeeper.app.R
 import com.vaultkeeper.app.domain.usecase.ExportVaultUseCase
 import com.vaultkeeper.app.presentation.components.PinDots
@@ -91,7 +94,7 @@ fun VaultBackupScreen(
             // flow authenticated and the next tap would skip the prompt.
             viewModel.cancelExport()
         } else {
-            viewModel.exportTo(uri.toString(), exportPassphrase)
+            viewModel.exportTo(uri.toString())
             exportPassphrase = ""
             exportConfirmation = ""
         }
@@ -101,16 +104,23 @@ fun VaultBackupScreen(
         ActivityResultContracts.OpenDocument(),
     ) { uri -> uri?.let { viewModel.onImportFileSelected(it.toString()) } }
 
-    LaunchedEffect(Unit) {
-        viewModel.createDocumentRequest.collect { createDocument.launch(it) }
+    // Only while this screen is in front. Sealing a large vault takes seconds, and Android refuses to
+    // open the picker for an app that has gone to the background in the meantime.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            viewModel.createDocumentRequest.collect { createDocument.launch(it) }
+        }
     }
 
     if (state.exportStage == ExportStage.AwaitingReauth) {
         ReauthDialog(
             errorText = state.reauthError,
             biometricReady = biometricReady,
-            onSubmitPin = viewModel::submitReauthPin,
-            onUseBiometric = { activity?.let(viewModel::reauthWithBiometric) },
+            onSubmitPin = { pin -> viewModel.submitReauthPin(pin, exportPassphrase) },
+            onUseBiometric = {
+                activity?.let { viewModel.reauthWithBiometric(it, exportPassphrase) }
+            },
             onDismiss = viewModel::cancelExport,
         )
     }

@@ -1,11 +1,13 @@
 package com.vaultkeeper.app.data.repository
 
 import com.vaultkeeper.app.data.local.CredentialEntity
+import com.vaultkeeper.app.data.local.CredentialSummaryWithGroup
 import com.vaultkeeper.app.data.local.CredentialWithGroup
 import com.vaultkeeper.app.data.local.GroupEntity
 import com.vaultkeeper.app.data.local.GroupWithCount
 import com.vaultkeeper.app.domain.model.Credential
 import com.vaultkeeper.app.domain.model.CredentialGroup
+import com.vaultkeeper.app.domain.model.CredentialSummary
 import com.vaultkeeper.app.security.EncryptedPayload
 import com.vaultkeeper.app.security.KeystoreManager
 
@@ -24,6 +26,17 @@ import com.vaultkeeper.app.security.KeystoreManager
 // recreated on every rotation, and make the repository's own contract a lie, since callers could
 // no longer tell whether what they received was encrypted. Doing it in the one class that owns
 // the entity-to-domain boundary means there is exactly one path in and one path out.
+
+/** Everything but the password. Takes no KeystoreManager because there is nothing to decrypt. */
+internal fun CredentialSummaryWithGroup.toDomain(): CredentialSummary = CredentialSummary(
+    id = credential.id,
+    siteName = credential.siteName,
+    siteUrl = credential.siteUrl,
+    username = credential.username,
+    group = group?.toDomain(),
+    createdAtEpochMillis = credential.createdAt,
+    updatedAtEpochMillis = credential.updatedAt,
+)
 
 /** Decrypts the stored password and widens the joined row into the domain model. */
 internal fun CredentialWithGroup.toDomain(keystore: KeystoreManager): Credential = Credential(

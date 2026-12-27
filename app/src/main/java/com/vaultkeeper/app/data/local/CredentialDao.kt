@@ -17,16 +17,25 @@ import kotlinx.coroutines.flow.Flow
 // that changes on every write (fresh IV), so LIKE against it could never match anything, and
 // making passwords searchable would defeat the point of encrypting the column.
 //
-// LEARN: Every read returns CredentialWithGroup, and every one of those is @Transaction. Room
-// satisfies the @Relation with a second query, so without the annotation the credential rows and
-// the group rows could be read either side of a write -- a credential could come back pointing at a
-// group that the second query no longer finds. @Transaction makes the pair atomic.
+// LEARN: Two read shapes, split by whether the caller needs a password. Anything that returns more
+// than one row for display or comparison returns CredentialSummaryWithGroup, which has no password
+// column to decrypt; CredentialWithGroup carries it, and is returned only for one row by id, or for
+// the whole vault by the export that exists to read it. See CredentialSummaryRow for what the old
+// single shape cost.
+//
+// LEARN: Every read joins the group on, and every one of those is @Transaction. Room satisfies the
+// @Relation with a second query, so without the annotation the credential rows and the group rows
+// could be read either side of a write -- a credential could come back pointing at a group that the
+// second query no longer finds. @Transaction makes the pair atomic.
 @Dao
 interface CredentialDao {
 
     @Transaction
-    @Query("SELECT * FROM credentials ORDER BY site_name COLLATE NOCASE ASC")
-    fun observeAll(): Flow<List<CredentialWithGroup>>
+    @Query(
+        "SELECT ${CredentialSummaryRow.COLUMNS} FROM credentials " +
+            "ORDER BY site_name COLLATE NOCASE ASC"
+    )
+    fun observeAll(): Flow<List<CredentialSummaryWithGroup>>
 
     /**
      * Case-insensitive substring match across the readable columns, including the group's name.
@@ -41,29 +50,25 @@ interface CredentialDao {
     @Transaction
     @Query(
         """
-        SELECT c.* FROM credentials c
-        LEFT JOIN credential_groups g ON g.id = c.group_id
-        WHERE c.site_name LIKE '%' || :query || '%' COLLATE NOCASE
-           OR c.site_url  LIKE '%' || :query || '%' COLLATE NOCASE
-           OR c.username  LIKE '%' || :query || '%' COLLATE NOCASE
-           OR g.name      LIKE '%' || :query || '%' COLLATE NOCASE
-        ORDER BY c.site_name COLLATE NOCASE ASC
+        SELECT ${CredentialSummaryRow.COLUMNS} FROM credentials
+        LEFT JOIN credential_groups ON credential_groups.id = credentials.group_id
+        WHERE credentials.site_name  LIKE '%' || :query || '%' COLLATE NOCASE
+           OR credentials.site_url   LIKE '%' || :query || '%' COLLATE NOCASE
+           OR credentials.username   LIKE '%' || :query || '%' COLLATE NOCASE
+           OR credential_groups.name LIKE '%' || :query || '%' COLLATE NOCASE
+        ORDER BY credentials.site_name COLLATE NOCASE ASC
         """
     )
-    fun search(query: String): Flow<List<CredentialWithGroup>>
+    fun search(query: String): Flow<List<CredentialSummaryWithGroup>>
 
     @Transaction
-    @Query("SELECT * FROM credentials WHERE id = :id")
-    fun observeById(id: Long): Flow<CredentialWithGroup?>
+    @Query("SELECT ${CredentialSummaryRow.COLUMNS} FROM credentials WHERE id = :id")
+    fun observeById(id: Long): Flow<CredentialSummaryWithGroup?>
 
+    /** One-shot snapshot of every row, for matching. Not a Flow: autofill answers once. */
     @Transaction
-    @Query("SELECT * FROM credentials WHERE id = :id")
-    suspend fun getById(id: Long): CredentialWithGroup?
-
-    /** One-shot snapshot of the whole table, for export. Not a Flow: see the repository. */
-    @Transaction
-    @Query("SELECT * FROM credentials ORDER BY site_name COLLATE NOCASE ASC")
-    suspend fun getAll(): List<CredentialWithGroup>
+    @Query("SELECT ${CredentialSummaryRow.COLUMNS} FROM credentials")
+    suspend fun getSummaries(): List<CredentialSummaryWithGroup>
 
     /**
      * Candidates for duplicate detection.
@@ -73,8 +78,21 @@ interface CredentialDao {
      * case-insensitively again anyway, so this is a filter rather than the decision.
      */
     @Transaction
-    @Query("SELECT * FROM credentials WHERE username = :username COLLATE NOCASE")
-    suspend fun findByUsername(username: String): List<CredentialWithGroup>
+    @Query(
+        "SELECT ${CredentialSummaryRow.COLUMNS} FROM credentials " +
+            "WHERE username = :username COLLATE NOCASE"
+    )
+    suspend fun findByUsername(username: String): List<CredentialSummaryWithGroup>
+
+    /** One row with its sealed password. */
+    @Transaction
+    @Query("SELECT * FROM credentials WHERE id = :id")
+    suspend fun getById(id: Long): CredentialWithGroup?
+
+    /** The whole table with its sealed passwords, for export. Not a Flow: see the repository. */
+    @Transaction
+    @Query("SELECT * FROM credentials ORDER BY site_name COLLATE NOCASE ASC")
+    suspend fun getAll(): List<CredentialWithGroup>
 
     @Insert
     suspend fun insert(entity: CredentialEntity): Long

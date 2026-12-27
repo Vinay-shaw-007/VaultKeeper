@@ -1,6 +1,6 @@
 package com.vaultkeeper.app.domain.autofill
 
-import com.vaultkeeper.app.domain.model.Credential
+import com.vaultkeeper.app.domain.model.CredentialInfo
 import com.vaultkeeper.app.domain.model.CredentialMatching
 
 // LEARN: Which stored credentials may be offered to the app that is asking. This is the security
@@ -40,7 +40,7 @@ import com.vaultkeeper.app.domain.model.CredentialMatching
 object AutofillMatching {
 
     /** Whether [credential] may be offered to [target]. */
-    fun matches(credential: Credential, target: AutofillTarget): Boolean {
+    fun matches(credential: CredentialInfo, target: AutofillTarget): Boolean {
         val domain = target.webDomain?.trim().orEmpty()
         if (domain.isNotEmpty()) return matchesHost(credential, CredentialMatching.host(domain))
 
@@ -49,7 +49,7 @@ object AutofillMatching {
     }
 
     /** [matches] over a whole vault, preserving the caller's ordering. */
-    fun filter(credentials: List<Credential>, target: AutofillTarget): List<Credential> =
+    fun <T : CredentialInfo> filter(credentials: List<T>, target: AutofillTarget): List<T> =
         credentials.filter { matches(it, target) }
 
     /**
@@ -62,7 +62,7 @@ object AutofillMatching {
      * matters most -- nothing below the registrable host is stripped, so dev.example.com and
      * prod.example.com stay different sites and autofill does not undo what grouping is for.
      */
-    private fun matchesHost(credential: Credential, host: String?): Boolean {
+    private fun matchesHost(credential: CredentialInfo, host: String?): Boolean {
         if (host.isNullOrBlank()) return false
         return CredentialMatching.host(credential.siteUrl) == host
     }
@@ -75,7 +75,7 @@ object AutofillMatching {
      * matches blank, for the same reason it does not in duplicate detection: absence is not
      * evidence of sameness.
      */
-    private fun matchesBrand(credential: Credential, brand: String?): Boolean {
+    private fun matchesBrand(credential: CredentialInfo, brand: String?): Boolean {
         if (brand.isNullOrBlank()) return false
         return credential.siteName.trim().equals(brand, ignoreCase = true)
     }
