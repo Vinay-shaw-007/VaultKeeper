@@ -1,6 +1,8 @@
 package com.vaultkeeper.app.domain.repository
 
 import com.vaultkeeper.app.domain.model.Credential
+import com.vaultkeeper.app.domain.model.CredentialExtras
+import com.vaultkeeper.app.domain.model.CredentialField
 import com.vaultkeeper.app.domain.model.CredentialSummary
 import com.vaultkeeper.app.domain.model.StoredCredential
 import kotlinx.coroutines.flow.Flow
@@ -23,11 +25,14 @@ class FakeCredentialRepository : CredentialRepository {
 
     val stored = MutableStateFlow<List<Credential>>(emptyList())
 
-    /** Every id whose password was decrypted, in order. Lists and searches must not add to it. */
+    /** Every id something was decrypted of, in order. Lists and searches must not add to it. */
     val opened = mutableListOf<Long>()
 
     /** Ids whose password will not decrypt. */
     val unreadable = mutableSetOf<Long>()
+
+    /** Ids whose notes or one-time code key will not decrypt, and which of the two. */
+    val unreadableExtras = mutableMapOf<Long, Set<CredentialField>>()
 
     private var nextId = 1L
 
@@ -53,10 +58,32 @@ class FakeCredentialRepository : CredentialRepository {
         return stored.value.find { it.id == id }?.open()
     }
 
+    override suspend fun getPassword(id: Long): String? {
+        opened += id
+        return stored.value.find { it.id == id && id !in unreadable }?.password
+    }
+
+    override suspend fun getExtras(id: Long): CredentialExtras? = stored.value.find { it.id == id }?.extras()
+
     override suspend fun getAll(): List<StoredCredential> = stored.value.map { it.open() }
 
-    private fun Credential.open(): StoredCredential =
-        if (id in unreadable) StoredCredential.Damaged(summary()) else StoredCredential.Readable(this)
+    private fun Credential.open(): StoredCredential {
+        val extras = extras()
+        return if (id in unreadable) {
+            StoredCredential.Damaged(summary(), extras)
+        } else {
+            StoredCredential.Readable(copy(notes = extras.notes, totp = extras.totp), extras.unreadable)
+        }
+    }
+
+    private fun Credential.extras(): CredentialExtras {
+        val sealed = unreadableExtras[id].orEmpty()
+        return CredentialExtras(
+            notes = if (CredentialField.NOTES in sealed) "" else notes,
+            totp = if (CredentialField.ONE_TIME_CODE in sealed) null else totp,
+            unreadable = sealed,
+        )
+    }
 
     override suspend fun findByUsername(username: String): List<CredentialSummary> =
         stored.value.filter { it.username.equals(username, ignoreCase = true) }.map { it.summary() }
@@ -73,8 +100,17 @@ class FakeCredentialRepository : CredentialRepository {
         return credentials.size
     }
 
-    override suspend fun update(credential: Credential) {
-        stored.value = stored.value.map { if (it.id == credential.id) credential else it }
+    override suspend fun update(credential: Credential, keep: Set<CredentialField>) {
+        stored.value = stored.value.map { old ->
+            if (old.id == credential.id) {
+                credential.copy(
+                    notes = if (CredentialField.NOTES in keep) old.notes else credential.notes,
+                    totp = if (CredentialField.ONE_TIME_CODE in keep) old.totp else credential.totp,
+                )
+            } else {
+                old
+            }
+        }
     }
 
     override suspend fun delete(id: Long) {
@@ -89,5 +125,7 @@ class FakeCredentialRepository : CredentialRepository {
         group = group,
         createdAtEpochMillis = createdAtEpochMillis,
         updatedAtEpochMillis = updatedAtEpochMillis,
+        hasNotes = notes.isNotBlank(),
+        hasTotp = totp != null,
     )
 }

@@ -1,11 +1,13 @@
 package com.vaultkeeper.app.domain.usecase
 
 import com.vaultkeeper.app.domain.autofill.AutofillLink
+import com.vaultkeeper.app.domain.backup.FakeBackupLog
 import com.vaultkeeper.app.domain.export.InMemoryDocumentStore
 import com.vaultkeeper.app.domain.model.Credential
 import com.vaultkeeper.app.domain.model.CredentialGroup
 import com.vaultkeeper.app.domain.repository.FakeCredentialRepository
 import com.vaultkeeper.app.domain.repository.FakeGroupRepository
+import com.vaultkeeper.app.domain.totp.TotpKey
 import com.vaultkeeper.app.security.export.AesGcmVaultExportCodec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
@@ -32,11 +34,12 @@ class VaultExportRoundTripTest {
     private val groups = FakeGroupRepository()
     private val documents = InMemoryDocumentStore()
     private val codec = AesGcmVaultExportCodec()
+    private val backupLog = FakeBackupLog()
 
     private val exportVault =
-        ExportVaultUseCase(repository, groups, codec, documents, Dispatchers.Unconfined)
+        ExportVaultUseCase(repository, groups, codec, documents, backupLog, Dispatchers.Unconfined)
     private val import =
-        ImportVaultUseCase(repository, groups, codec, documents, Dispatchers.Unconfined)
+        ImportVaultUseCase(repository, groups, codec, documents, backupLog, Dispatchers.Unconfined)
 
     /** Seal, then write: the two halves the file picker sits between. */
     private suspend fun export(passphrase: String): ExportResult {
@@ -49,7 +52,10 @@ class VaultExportRoundTripTest {
         repository.stored.value = listOf(
             credential(1, "GitHub", "https://github.com", "alice", "correct horse battery staple"),
             credential(2, "Bank", null, "alice@example.com", "p@ssw0rd with spaces & symbols"),
-            credential(3, "Émoji", "https://example.test", "béatrice", "sénha–🔐–значение"),
+            credential(3, "Émoji", "https://example.test", "béatrice", "sénha–🔐–значение").copy(
+                notes = "Recovery codes:\n1234-5678\nвторой",
+                totp = TotpKey("JBSWY3DPEHPK3PXP", TotpKey.Algorithm.SHA256, digits = 8, periodSeconds = 60),
+            ),
         )
 
         val exported = export(PASSPHRASE)

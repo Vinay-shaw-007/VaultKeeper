@@ -49,8 +49,11 @@ import com.vaultkeeper.app.domain.model.Credential
 import com.vaultkeeper.app.domain.model.CredentialField
 import com.vaultkeeper.app.domain.model.CredentialGroup
 import com.vaultkeeper.app.domain.model.DuplicateMatch
+import com.vaultkeeper.app.domain.password.PasswordRecipe
 import com.vaultkeeper.app.presentation.components.LoadingFields
 import com.vaultkeeper.app.presentation.components.SecretField
+import com.vaultkeeper.app.presentation.components.rememberSecondTicker
+import com.vaultkeeper.app.presentation.components.spacedCode
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 
 // LEARN: One screen for add and edit, because the two differ only in whether fields start empty.
@@ -121,9 +124,17 @@ fun CredentialFormScreen(
             onGroupChange = viewModel::onGroupChange,
             onUsernameChange = viewModel::onUsernameChange,
             onPasswordChange = viewModel::onPasswordChange,
-            // Not for a login that has just been used somewhere. That password is the one the other
-            // side knows, and a new one made up here would only stop it from working.
-            onGeneratePassword = if (draft == null) viewModel::generatePassword else null,
+            onNotesChange = viewModel::onNotesChange,
+            onTotpChange = viewModel::onTotpChange,
+            // A login that has just been used somewhere gets no generator: that password is the one
+            // the other side knows, and one made up here would only stop it from working. It gets no
+            // notes either. It is one quick question in the middle of something else.
+            generator = Generator(
+                recipe = { viewModel.generatorRecipe },
+                generate = viewModel::generatePassword,
+                onUsed = viewModel::onRecipeUsed,
+            ).takeIf { draft == null },
+            showExtras = draft == null,
             onSave = viewModel::onSave,
             // imePadding shortens the scrolling area to what is above the keyboard. Without it the
             // form believed it still had the whole screen, so Save sat behind the keyboard and
@@ -157,18 +168,18 @@ private fun CredentialFormContent(
     onGroupChange: (CredentialGroup?) -> Unit,
     onUsernameChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
-    onGeneratePassword: (() -> String)?,
+    onNotesChange: (String) -> Unit,
+    onTotpChange: (String) -> Unit,
+    generator: Generator?,
     onSave: () -> Unit,
     modifier: Modifier = Modifier,
     header: (@Composable () -> Unit)? = null,
     siteNameHint: String? = null,
+    showExtras: Boolean = true,
 ) {
-    // This box keeps its own text and reports it. It takes what is stored once, when it is first
-    // drawn, which is why the form waits for the stored values before drawing anything.
-    val password = remember { TextFieldState(state.password) }
-    LaunchedEffect(password) {
-        snapshotFlow { password.text.toString() }.collect { onPasswordChange(it) }
-    }
+    val password = rememberReportingState(state.password, onPasswordChange)
+    val totp = rememberReportingState(state.totp, onTotpChange)
+    var generating by remember { mutableStateOf(false) }
     val needsPassword = state.passwordUnreadable && state.password.isEmpty()
 
     Column(
@@ -231,13 +242,38 @@ private fun CredentialFormContent(
             },
         )
 
-        if (onGeneratePassword != null) {
-            OutlinedButton(
-                onClick = { password.setTextAndPlaceCursorAtEnd(onGeneratePassword()) },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
+        if (generator != null) {
+            OutlinedButton(onClick = { generating = true }, modifier = Modifier.fillMaxWidth()) {
                 Text("Generate password")
             }
+        }
+
+        if (showExtras) {
+            SecretField(
+                state = totp,
+                label = "One-time code key",
+                noun = "key",
+                isError = state.totpError,
+                supportingText = totpHint(state),
+            )
+
+            OutlinedTextField(
+                value = state.notes,
+                onValueChange = onNotesChange,
+                label = { Text("Notes") },
+                supportingText = {
+                    Text(
+                        if (CredentialField.NOTES in state.unreadableExtras && state.notes.isEmpty()) {
+                            "The stored notes can't be read. They are kept unless you type new ones."
+                        } else {
+                            "Optional"
+                        },
+                    )
+                },
+                minLines = 2,
+                maxLines = 8,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
 
         Button(
@@ -247,6 +283,64 @@ private fun CredentialFormContent(
         ) {
             Text("Save")
         }
+    }
+
+    if (generating && generator != null) {
+        GeneratorDialog(
+            initialRecipe = generator.recipe(),
+            generate = generator.generate,
+            onUse = { made, recipe ->
+                password.setTextAndPlaceCursorAtEnd(made)
+                generator.onUsed(recipe)
+                generating = false
+            },
+            onDismiss = { generating = false },
+        )
+    }
+}
+
+/** What the generator dialog needs from outside. */
+private class Generator(
+    val recipe: () -> PasswordRecipe,
+    val generate: (PasswordRecipe) -> String,
+    val onUsed: (PasswordRecipe) -> Unit,
+)
+
+/**
+ * The text of a [SecretField], which keeps its own and reports it.
+ *
+ * It takes [initial] once, when it is first drawn. That is why the form waits for the stored values
+ * before drawing anything.
+ */
+@Composable
+private fun rememberReportingState(initial: String, onChange: (String) -> Unit): TextFieldState {
+    val state = remember { TextFieldState(initial) }
+    LaunchedEffect(state) { snapshotFlow { state.text.toString() }.collect { onChange(it) } }
+    return state
+}
+
+/**
+ * Says what the key does as soon as there is one. The site that gave it out asks for a code before it
+ * switches anything on, so this is the moment somebody needs to see one, and the proof that the key
+ * was copied whole.
+ */
+@Composable
+private fun totpHint(state: CredentialFormState): String {
+    val key = state.totpKey
+    return when {
+        key != null -> {
+            val now by rememberSecondTicker()
+            "The code right now is ${spacedCode(key.codeAt(now))}."
+        }
+
+        state.totpError ->
+            "This isn't a setup key. A key has only letters and the digits 2 to 7, or it is a link " +
+                "that starts with otpauth://totp."
+
+        CredentialField.ONE_TIME_CODE in state.unreadableExtras ->
+            "The stored key can't be read. It is kept unless you type a new one."
+
+        else -> "Optional. For two-step login: paste the setup key the site shows next to its QR code."
     }
 }
 
@@ -421,6 +515,8 @@ private val CredentialField.label: String
         CredentialField.USERNAME -> "username"
         CredentialField.PASSWORD -> "password"
         CredentialField.GROUP -> "group"
+        CredentialField.NOTES -> "notes"
+        CredentialField.ONE_TIME_CODE -> "one-time code"
     }
 
 @Preview(showBackground = true)
@@ -445,7 +541,9 @@ private fun CredentialFormContentPreview() {
             onGroupChange = {},
             onUsernameChange = {},
             onPasswordChange = {},
-            onGeneratePassword = { "" },
+            onNotesChange = {},
+            onTotpChange = {},
+            generator = Generator({ PasswordRecipe() }, { "" }, {}),
             onSave = {},
         )
     }

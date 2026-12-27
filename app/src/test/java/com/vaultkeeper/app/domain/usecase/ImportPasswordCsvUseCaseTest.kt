@@ -1,9 +1,12 @@
 package com.vaultkeeper.app.domain.usecase
 
 import com.vaultkeeper.app.domain.export.InMemoryDocumentStore
+import com.vaultkeeper.app.domain.autofill.AutofillLink
 import com.vaultkeeper.app.domain.model.Credential
+import com.vaultkeeper.app.domain.model.CredentialField
 import com.vaultkeeper.app.domain.repository.FakeCredentialRepository
 import com.vaultkeeper.app.domain.repository.FakeGroupRepository
+import com.vaultkeeper.app.domain.totp.TotpKey
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -35,10 +38,10 @@ class ImportPasswordCsvUseCaseTest {
     @Test
     fun `checking a file counts what is in it and stores nothing`() = runTest {
         val check = importCsv().check(
-            file("url,username,password,note\nhttps://a.com,x,y,\nhttps://b.com,x,y,n\nhttps://c.com,x,,\n"),
+            file("url,username,password,totp\nhttps://a.com,x,y,\nhttps://b.com,x,y,?\nhttps://c.com,x,,\n"),
         )
 
-        assertEquals(CsvCheck.Usable(logins = 2, withoutPassword = 1, unreadable = 0, withExtras = 1), check)
+        assertEquals(CsvCheck.Usable(logins = 2, withoutPassword = 1, unreadable = 0, withoutCodes = 1), check)
         assertTrue(repository.stored.value.isEmpty())
     }
 
@@ -49,7 +52,7 @@ class ImportPasswordCsvUseCaseTest {
 
         val result = importCsv()(uri)
 
-        assertEquals(CsvImport.Done(added = 2, alreadyThere = 0, differentPassword = 0), result)
+        assertEquals(CsvImport.Done(added = 2), result)
         val stored = repository.stored.value
         // Filed into the group that was there, whatever its capitals.
         assertEquals(listOf("work", "Home"), stored.map { it.group?.name })
@@ -63,7 +66,7 @@ class ImportPasswordCsvUseCaseTest {
 
         val result = importCsv()(file("url,username,password\nhttps://www.github.com/login,alice,hunter2"))
 
-        assertEquals(CsvImport.Done(added = 0, alreadyThere = 1, differentPassword = 0), result)
+        assertEquals(CsvImport.Done(added = 0, alreadyThere = 1), result)
         assertEquals(listOf(gitHub), repository.stored.value)
     }
 
@@ -74,7 +77,7 @@ class ImportPasswordCsvUseCaseTest {
         importCsv()(uri)
         val second = importCsv()(uri)
 
-        assertEquals(CsvImport.Done(added = 0, alreadyThere = 2, differentPassword = 0), second)
+        assertEquals(CsvImport.Done(added = 0, alreadyThere = 2), second)
         assertEquals(2, repository.stored.value.size)
     }
 
@@ -84,8 +87,65 @@ class ImportPasswordCsvUseCaseTest {
 
         val result = importCsv()(file("url,username,password\nhttps://github.com,alice,other"))
 
-        assertEquals(CsvImport.Done(added = 1, alreadyThere = 0, differentPassword = 1), result)
+        assertEquals(CsvImport.Done(added = 1, besideAnother = 1), result)
         assertEquals(listOf("hunter2", "other"), repository.stored.value.map { it.password })
+    }
+
+    @Test
+    fun `a login that is there without its note and code is given them`() = runTest {
+        val tied = gitHub.copy(links = listOf(AutofillLink("com.app", "cert", webHost = "", label = "App")))
+        repository.stored.value = listOf(tied)
+        val text = "url,username,password,totp,note\nhttps://github.com,alice,hunter2,$KEY,codes"
+
+        assertEquals(CsvImport.Done(added = 0, completed = 1), importCsv()(file(text)))
+        val stored = repository.stored.value.single()
+        assertEquals("codes", stored.notes)
+        assertEquals(TotpKey(KEY), stored.totp)
+        // Everything the user had set stays.
+        assertEquals("My GitHub", stored.siteName)
+        assertEquals("Alice", stored.username)
+
+        // And once it has them, it is a copy like any other.
+        assertEquals(CsvImport.Done(added = 0, alreadyThere = 1), importCsv()(file(text)))
+    }
+
+    @Test
+    fun `a note that differs is kept beside the one that is there`() = runTest {
+        repository.stored.value = listOf(gitHub.copy(notes = "mine"))
+
+        val result = importCsv()(file("url,username,password,note\nhttps://github.com,alice,hunter2,theirs"))
+
+        assertEquals(CsvImport.Done(added = 1, besideAnother = 1), result)
+        assertEquals(listOf("mine", "theirs"), repository.stored.value.map { it.notes })
+    }
+
+    @Test
+    fun `notes that cannot be read are not written over`() = runTest {
+        repository.stored.value = listOf(gitHub.copy(notes = "sealed"))
+        repository.unreadableExtras[gitHub.id] = setOf(CredentialField.NOTES)
+
+        // The code can be added without touching the note, and a note cannot be compared with it.
+        importCsv()(file("url,username,password,totp\nhttps://github.com,alice,hunter2,$KEY"))
+        importCsv()(file("url,username,password,note\nhttps://github.com,alice,hunter2,theirs"))
+
+        assertEquals(listOf("sealed", "theirs"), repository.stored.value.map { it.notes })
+        assertEquals(TotpKey(KEY), repository.stored.value.first().totp)
+    }
+
+    @Test
+    fun `two rows for one login can each bring what the other lacks`() = runTest {
+        repository.stored.value = listOf(gitHub)
+
+        val result = importCsv()(
+            file(
+                "url,username,password,totp,note\n" +
+                    "https://github.com,alice,hunter2,$KEY,\nhttps://github.com,alice,hunter2,,codes",
+            ),
+        )
+
+        assertEquals(CsvImport.Done(added = 0, completed = 1), result)
+        assertEquals("codes", repository.stored.value.single().notes)
+        assertEquals(TotpKey(KEY), repository.stored.value.single().totp)
     }
 
     @Test
@@ -140,5 +200,9 @@ class ImportPasswordCsvUseCaseTest {
         assertTrue(importCsv().deleteFile(uri))
         assertTrue(documents.files.isEmpty())
         assertFalse(importCsv().deleteFile(uri))
+    }
+
+    private companion object {
+        const val KEY = "JBSWY3DPEHPK3PXP"
     }
 }

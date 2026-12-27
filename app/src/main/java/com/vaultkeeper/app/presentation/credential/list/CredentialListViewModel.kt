@@ -2,12 +2,15 @@ package com.vaultkeeper.app.presentation.credential.list
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.vaultkeeper.app.domain.backup.BackupLog
+import com.vaultkeeper.app.domain.backup.BackupReminder
+import com.vaultkeeper.app.domain.backup.BackupRules
 import com.vaultkeeper.app.domain.model.CredentialGroup
 import com.vaultkeeper.app.domain.model.CredentialInfo
 import com.vaultkeeper.app.domain.model.CredentialSummary
 import com.vaultkeeper.app.domain.usecase.DeleteCredentialUseCase
 import com.vaultkeeper.app.domain.usecase.GetCredentialGroupsUseCase
-import com.vaultkeeper.app.domain.usecase.RevealCredentialUseCase
+import com.vaultkeeper.app.domain.usecase.RevealPasswordUseCase
 import com.vaultkeeper.app.domain.usecase.SearchCredentialsUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -129,7 +132,8 @@ class CredentialListViewModel @Inject constructor(
     private val searchCredentials: SearchCredentialsUseCase,
     private val getCredentialGroups: GetCredentialGroupsUseCase,
     private val deleteCredential: DeleteCredentialUseCase,
-    private val revealCredential: RevealCredentialUseCase,
+    private val revealPassword: RevealPasswordUseCase,
+    private val backupLog: BackupLog,
 ) : ViewModel() {
 
     private val _searchQuery = MutableStateFlow("")
@@ -146,6 +150,7 @@ class CredentialListViewModel @Inject constructor(
 
     private val rowsRead = MutableStateFlow(false)
     private val groupsRead = MutableStateFlow(false)
+    private val reminderRead = MutableStateFlow(false)
 
     /**
      * Every group in the vault, for the filter chips and so the screen knows whether to offer them.
@@ -176,17 +181,37 @@ class CredentialListViewModel @Inject constructor(
         )
 
     /**
-     * Whether [credentials] and [groups] have both been read at least once.
+     * What to say about backups, or null to say nothing.
+     *
+     * It looks at the whole vault, whatever is being searched for or filtered.
+     */
+    val backupReminder: StateFlow<BackupReminder?> = combine(
+        searchCredentials(""),
+        backupLog.state,
+    ) { entries, state -> BackupRules.reminder(entries, state, now = System.currentTimeMillis()) }
+        .onEach { reminderRead.value = true }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(CACHE_TIMEOUT_MILLIS),
+            initialValue = null,
+        )
+
+    fun onReminderDismissed() =
+        backupLog.update { it.copy(snoozedUntil = BackupRules.snoozeFrom(System.currentTimeMillis())) }
+
+    /**
+     * Whether [credentials], [groups] and [backupReminder] have each been read at least once.
      *
      * An empty list means two different things, "your vault is empty" and "I have not looked yet",
      * and only this tells them apart. Opening an encrypted database takes a moment, and the
      * screen must not spend it telling someone with forty passwords that they have none.
      *
-     * Both, because they are separate queries: drawing the rows first and the chips a moment later
-     * would push the whole list down just as it appeared.
+     * All three, because they are separate queries: drawing the rows first and the chips a moment
+     * later would push the whole list down just as it appeared.
      */
-    val loaded: StateFlow<Boolean> = combine(rowsRead, groupsRead) { rows, groups -> rows && groups }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, initialValue = false)
+    val loaded: StateFlow<Boolean> =
+        combine(rowsRead, groupsRead, reminderRead) { rows, groups, reminder -> rows && groups && reminder }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, initialValue = false)
 
     val credentials: StateFlow<List<CredentialSummary>> = combine(
         _searchQuery.flatMapLatest { query -> searchCredentials(query) },
@@ -291,7 +316,7 @@ class CredentialListViewModel @Inject constructor(
      * Returned to the caller and never stored here. A revealed password belongs to the screen that
      * is showing it, and has to disappear with that screen rather than live as long as this class.
      */
-    suspend fun readPassword(id: Long): String? = revealCredential(id)?.password
+    suspend fun readPassword(id: Long): String? = revealPassword(id)
 
     fun undoDelete() {
         deletionJob?.cancel()

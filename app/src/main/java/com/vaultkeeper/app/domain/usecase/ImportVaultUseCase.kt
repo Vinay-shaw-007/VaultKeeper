@@ -1,5 +1,6 @@
 package com.vaultkeeper.app.domain.usecase
 
+import com.vaultkeeper.app.domain.backup.BackupLog
 import com.vaultkeeper.app.domain.export.DocumentStore
 import com.vaultkeeper.app.domain.export.ImportOutcome
 import com.vaultkeeper.app.domain.export.VaultExportCodec
@@ -27,6 +28,7 @@ class ImportVaultUseCase(
     private val groupRepository: GroupRepository,
     private val codec: VaultExportCodec,
     private val documentStore: DocumentStore,
+    private val backupLog: BackupLog,
     private val dispatcher: CoroutineDispatcher,
 ) {
 
@@ -55,9 +57,7 @@ class ImportVaultUseCase(
                         if (outcome.credentials.isEmpty()) {
                             ImportResult.Empty
                         } else {
-                            ImportResult.Imported(
-                                repository.addAll(groupRepository.file(outcome.credentials, outcome.groups)),
-                            )
+                            ImportResult.Imported(add(outcome))
                         }
 
                     ImportOutcome.WrongPassphrase -> ImportResult.WrongPassphrase
@@ -68,6 +68,14 @@ class ImportVaultUseCase(
             }
         }
 
+    private suspend fun add(outcome: ImportOutcome.Success): Int {
+        val wasEmpty = repository.getSummaries().isEmpty()
+        val count = repository.addAll(groupRepository.file(outcome.credentials, outcome.groups))
+        // On a new phone the file just read is a backup of everything there is, and being told to
+        // make one straight after using it would be odd. With anything else here, it is not.
+        if (wasEmpty) backupLog.update { it.copy(lastBackupAt = System.currentTimeMillis()) }
+        return count
+    }
 }
 
 /** What an import attempt did, in terms the UI can render without re-deriving anything. */

@@ -15,6 +15,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.vaultkeeper.app.presentation.audit.PasswordCheckScreen
 import com.vaultkeeper.app.presentation.autofill.AutofillSettingsScreen
 import com.vaultkeeper.app.presentation.backup.VaultBackupScreen
 import com.vaultkeeper.app.presentation.credential.detail.CredentialDetailScreen
@@ -130,7 +131,15 @@ private fun VaultGraph(navController: NavHostController, modifier: Modifier = Mo
                 onOpenGroups = { navController.navigate(VaultRoute.GROUPS) },
                 onOpenSettings = { navController.navigate(VaultRoute.SETTINGS) },
                 onOpenAutofill = { navController.navigate(VaultRoute.AUTOFILL) },
+                onCheckPasswords = { navController.navigate(VaultRoute.CHECK_PASSWORDS) },
                 onImportCsv = { navController.navigate(VaultRoute.IMPORT_CSV) },
+            )
+        }
+
+        composable(VaultRoute.CHECK_PASSWORDS) {
+            PasswordCheckScreen(
+                onBack = { navController.popBackStack() },
+                onOpenCredential = { id -> navController.navigate(VaultRoute.detail(id)) },
             )
         }
 

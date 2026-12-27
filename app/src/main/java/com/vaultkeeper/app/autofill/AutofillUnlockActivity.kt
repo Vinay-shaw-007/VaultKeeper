@@ -20,7 +20,7 @@ import androidx.fragment.app.FragmentActivity
 import com.vaultkeeper.app.domain.autofill.AppSigners
 import com.vaultkeeper.app.domain.autofill.AutofillTarget
 import com.vaultkeeper.app.domain.autofill.BrowserVerifier
-import com.vaultkeeper.app.domain.model.Credential
+import com.vaultkeeper.app.domain.autofill.PickedLogin
 import com.vaultkeeper.app.presentation.autofill.AutofillPickerScreen
 import com.vaultkeeper.app.presentation.lock.LockScreen
 import com.vaultkeeper.app.security.AutoLock
@@ -106,10 +106,10 @@ class AutofillUnlockActivity : FragmentActivity() {
     }
 
     /** Hands over the login that was picked. */
-    private fun replyWith(credential: Credential, form: ParsedForm) {
+    private fun replyWith(login: PickedLogin, form: ParsedForm) {
         val result = Intent().putExtra(
             AutofillManager.EXTRA_AUTHENTICATION_RESULT,
-            AutofillResponseBuilder.filled(this, form, credential),
+            AutofillResponseBuilder.filled(this, form, login),
         )
         // Otherwise the system keeps the answer and can fill this form again without asking, which
         // would leave a readable password outside the vault after it had locked.

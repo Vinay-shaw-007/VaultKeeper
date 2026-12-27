@@ -34,6 +34,8 @@ enum class CredentialField {
     USERNAME,
     PASSWORD,
     GROUP,
+    NOTES,
+    ONE_TIME_CODE,
 }
 
 object CredentialMatching {
@@ -109,14 +111,19 @@ object CredentialMatching {
      * Which fields differ, so the dialog can say what an update would actually change.
      *
      * A stored password that cannot be read counts as different. Updating the entry would replace
-     * it, and is the way to repair it.
+     * it, and is the way to repair it. The fields in [kept] will be left as they are.
      */
-    fun changedFields(candidate: Credential, stored: StoredCredential): Set<CredentialField> {
+    fun changedFields(
+        candidate: Credential,
+        stored: StoredCredential,
+        kept: Set<CredentialField> = emptySet(),
+    ): Set<CredentialField> {
         val existing: CredentialInfo = when (stored) {
             is StoredCredential.Readable -> stored.credential
             is StoredCredential.Damaged -> stored.summary
         }
         val existingPassword = (stored as? StoredCredential.Readable)?.credential?.password
+        val extras = stored.extras
 
         return buildSet {
             if (candidate.siteName != existing.siteName) add(CredentialField.SITE_NAME)
@@ -126,8 +133,17 @@ object CredentialMatching {
             // By id. A CredentialGroup also carries how many credentials it holds, which is filled
             // in on some reads and not others, so two copies of one group need not be equal.
             if (candidate.group?.id != existing.group?.id) add(CredentialField.GROUP)
-        }
+            if (candidate.notes != extras.notes) add(CredentialField.NOTES)
+            if (candidate.totp != extras.totp) add(CredentialField.ONE_TIME_CODE)
+            addAll(stored.unreadable)
+        } - kept
     }
+
+    private val StoredCredential.extras: CredentialExtras
+        get() = when (this) {
+            is StoredCredential.Readable -> CredentialExtras(credential.notes, credential.totp)
+            is StoredCredential.Damaged -> extras
+        }
 
     private fun sameUsername(left: String, right: String): Boolean =
         left.isNotBlank() && left.trim().equals(right.trim(), ignoreCase = true)

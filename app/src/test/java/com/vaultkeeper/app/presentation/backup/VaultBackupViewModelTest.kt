@@ -1,6 +1,7 @@
 package com.vaultkeeper.app.presentation.backup
 
 import com.vaultkeeper.app.domain.export.ImportOutcome
+import com.vaultkeeper.app.domain.backup.FakeBackupLog
 import com.vaultkeeper.app.domain.export.InMemoryDocumentStore
 import com.vaultkeeper.app.domain.export.VaultExportCodec
 import com.vaultkeeper.app.domain.model.Credential
@@ -100,6 +101,7 @@ class VaultBackupViewModelTest {
     private val groups = FakeGroupRepository()
     private val codec = FakeCodec()
     private val documents = InMemoryDocumentStore()
+    private val backupLog = FakeBackupLog()
 
     @Before
     fun setUp() {
@@ -118,8 +120,10 @@ class VaultBackupViewModelTest {
     private fun viewModel(
         biometrics: FakeBiometricHelper = FakeBiometricHelper(),
     ) = VaultBackupViewModel(
-        exportVault = ExportVaultUseCase(repository, groups, codec, documents, dispatcher),
-        importVault = ImportVaultUseCase(repository, groups, codec, documents, dispatcher),
+        exportVault = ExportVaultUseCase(repository, groups, codec, documents, backupLog, dispatcher),
+        importVault = ImportVaultUseCase(repository, groups, codec, documents, backupLog, dispatcher),
+        backupLog = backupLog,
+        repository = repository,
         pinManager = pinManager,
         biometricHelper = biometrics,
     )

@@ -52,6 +52,12 @@ data class CredentialEntity(
     val createdAt: Long,
     @ColumnInfo(name = "updated_at")
     val updatedAt: Long,
+    // Null, and not an encrypted empty string, for an entry that has none. So a query can say which
+    // entries have them without opening anything, and most entries cost one decryption and not three.
+    @ColumnInfo(name = "encrypted_notes")
+    val encryptedNotes: String? = null,
+    @ColumnInfo(name = "encrypted_totp")
+    val encryptedTotp: String? = null,
 ) {
     companion object {
         const val TABLE_NAME: String = "credentials"

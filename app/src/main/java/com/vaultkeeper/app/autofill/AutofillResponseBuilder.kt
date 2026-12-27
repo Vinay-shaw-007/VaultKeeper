@@ -5,7 +5,7 @@ import android.service.autofill.Dataset
 import android.service.autofill.FillResponse
 import android.service.autofill.SaveInfo
 import android.view.autofill.AutofillId
-import com.vaultkeeper.app.domain.model.Credential
+import com.vaultkeeper.app.domain.autofill.PickedLogin
 
 // LEARN: The two things this app ever says to an app that is being filled: "I am here", and then the
 // one login the user chose for it.
@@ -74,17 +74,17 @@ internal object AutofillResponseBuilder {
     }
 
     /**
-     * The answer once the user has picked [credential].
+     * The answer once the user has picked [login].
      *
      * Labelled with the username, which that app is about to be given anyway, and not with the name
      * the user filed the entry under, which is none of its business.
      */
-    fun filled(context: Context, form: ParsedForm, credential: Credential): Dataset =
+    fun filled(context: Context, form: ParsedForm, login: PickedLogin): Dataset =
         AutofillPresentations.dataset(
             context = context,
             form = form,
-            label = credential.username,
-            username = credential.username,
-            password = credential.password,
+            label = login.username,
+            username = login.username,
+            password = login.password,
         )
 }

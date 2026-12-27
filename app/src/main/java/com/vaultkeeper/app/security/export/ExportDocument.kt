@@ -101,6 +101,9 @@ internal data class ExportedCredential(
     val updatedAt: Long,
     /** Optional for the same reason as [group]. */
     val links: List<ExportedLink> = emptyList(),
+    val notes: String? = null,
+    /** The one-time code key as an otpauth:// link, which is how every other app writes it too. */
+    val totp: String? = null,
 )
 
 /**

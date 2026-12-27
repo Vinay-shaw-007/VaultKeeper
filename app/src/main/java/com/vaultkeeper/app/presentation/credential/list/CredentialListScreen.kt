@@ -69,6 +69,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vaultkeeper.app.R
 import com.vaultkeeper.app.autofill.AutofillSetup
+import com.vaultkeeper.app.domain.backup.BackupReminder
 import com.vaultkeeper.app.domain.model.CredentialGroup
 import com.vaultkeeper.app.domain.model.CredentialSummary
 import com.vaultkeeper.app.presentation.components.LoadingCards
@@ -92,6 +93,7 @@ fun CredentialListScreen(
     onOpenGroups: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenAutofill: () -> Unit,
+    onCheckPasswords: () -> Unit,
     onImportCsv: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: CredentialListViewModel = hiltViewModel(),
@@ -104,6 +106,7 @@ fun CredentialListScreen(
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val options by viewModel.options.collectAsStateWithLifecycle()
     val pendingDeletion by viewModel.pendingDeletion.collectAsStateWithLifecycle()
+    val backupReminder by viewModel.backupReminder.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -276,6 +279,19 @@ fun CredentialListScreen(
                                     )
                                 },
                             )
+                            DropdownMenuItem(
+                                text = { Text("Check passwords") },
+                                onClick = {
+                                    overflowOpen = false
+                                    onCheckPasswords()
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_shield),
+                                        contentDescription = null,
+                                    )
+                                },
+                            )
                             // Hidden outright where the platform has no autofill rather than
                             // shown disabled: an entry that can never do anything reads as a bug
                             // in this app rather than as a fact about the device.
@@ -357,6 +373,18 @@ fun CredentialListScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    // Not over a search or a filtered list. Somebody looking for one login has a
+                    // reason to be here already.
+                    backupReminder?.takeIf { !searching && options.filter == GroupFilter.All }?.let {
+                        item(key = "backup") {
+                            BackupReminderCard(
+                                reminder = it,
+                                onBackUp = onOpenBackup,
+                                onDismiss = viewModel::onReminderDismissed,
+                            )
+                        }
+                    }
+
                     val row: @Composable (CredentialSummary) -> Unit = { credential ->
                         SwipeableCredentialRow(
                             credential = credential,
@@ -387,6 +415,38 @@ fun CredentialListScreen(
                         items(credentials, key = { it.id }) { credential -> row(credential) }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Says that there are logins with no copy anywhere, in the same words however many there are. */
+@Composable
+private fun BackupReminderCard(
+    reminder: BackupReminder,
+    onBackUp: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val logins = if (reminder.unsaved == 1) "1 login is" else "${reminder.unsaved} logins are"
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        ),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 4.dp)) {
+            Text(
+                text = if (reminder.lastBackupAt == null) {
+                    "$logins only on this phone. If it breaks or gets lost, so do they."
+                } else {
+                    "$logins not in your last backup."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Row(modifier = Modifier.align(Alignment.End)) {
+                TextButton(onClick = onDismiss) { Text("Not now") }
+                TextButton(onClick = onBackUp) { Text("Back up") }
             }
         }
     }

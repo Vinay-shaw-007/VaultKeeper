@@ -10,6 +10,9 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,7 +24,7 @@ import org.junit.runner.RunWith
  * destructive fallback, so a migration that is missing or wrong leaves them with a vault that will
  * not open, and this is where that has to be found out.
  *
- * The old database is built from the statements in the exported schema, app/schemas/.../1.json,
+ * The old database is built from the statements in the exported schema, app/schemas/.../<n>.json,
  * which Room's Gradle plugin puts into the test app. Those are what that release really ran. SQL
  * typed out again here would only prove that the test agrees with itself.
  */
@@ -54,9 +57,7 @@ class VaultMigrationTest {
             )
         }
 
-        val database = Room.databaseBuilder(context, VaultDatabase::class.java, TEST_DB)
-            .openHelperFactory(SupportOpenHelperFactory(PASSPHRASE.toByteArray()))
-            .build()
+        val database = openWithThisVersion()
 
         assertEquals(
             listOf(
@@ -75,6 +76,42 @@ class VaultMigrationTest {
         assertEquals(0, database.autofillLinkDao().find("com.github.android", "").size)
         database.close()
     }
+
+    @Test
+    fun aVaultWithRememberedPlacesGetsRoomForNotesAndCodes() = runBlocking {
+        createVersion(2) { database ->
+            database.execSQL(
+                "INSERT INTO credentials (id, site_name, site_url, username, encrypted_password, " +
+                    "group_id, created_at, updated_at) VALUES " +
+                    "(7, 'GitHub', NULL, 'alice', 'sealed-1', NULL, 100, 200)",
+            )
+            database.execSQL(
+                "INSERT INTO autofill_links (credential_id, package_name, certificate, web_host, label) " +
+                    "VALUES (7, 'com.github.android', 'certificate', '', 'GitHub')",
+            )
+        }
+
+        val database = openWithThisVersion()
+        val dao = database.credentialDao()
+
+        val stored = dao.getById(7)!!
+        assertEquals(1, stored.links.size)
+        // Neither is there, and not an empty text that would have to be decrypted to find that out.
+        assertNull(stored.credential.encryptedNotes)
+        assertFalse(dao.getSummaries().single().credential.hasTotp)
+
+        dao.update(stored.credential.copy(encryptedNotes = "sealed-2", encryptedTotp = "sealed-3"))
+        assertEquals("sealed-3", dao.getById(7)?.credential?.encryptedTotp)
+        assertEquals("sealed-1", dao.getEncryptedPassword(7))
+        assertTrue(dao.getSummaries().single().credential.run { hasNotes && hasTotp })
+        // Writing the entry did not take its remembered places with it.
+        assertEquals(1, dao.getById(7)?.links?.size)
+        database.close()
+    }
+
+    private fun openWithThisVersion() = Room.databaseBuilder(context, VaultDatabase::class.java, TEST_DB)
+        .openHelperFactory(SupportOpenHelperFactory(PASSPHRASE.toByteArray()))
+        .build()
 
     /** Creates the database the way the release with this schema [version] did. */
     private fun createVersion(version: Int, fill: (SupportSQLiteDatabase) -> Unit) {

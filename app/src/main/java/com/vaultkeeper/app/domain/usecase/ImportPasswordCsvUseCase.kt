@@ -4,6 +4,7 @@ import com.vaultkeeper.app.domain.csv.PasswordCsv
 import com.vaultkeeper.app.domain.csv.PasswordCsvContent
 import com.vaultkeeper.app.domain.export.DocumentStore
 import com.vaultkeeper.app.domain.model.Credential
+import com.vaultkeeper.app.domain.model.CredentialField
 import com.vaultkeeper.app.domain.model.CredentialMatching
 import com.vaultkeeper.app.domain.model.CredentialSummary
 import com.vaultkeeper.app.domain.model.StoredCredential
@@ -18,8 +19,9 @@ import java.nio.charset.CharacterCodingException
 // reasons given there, with one difference: a login that is already in the vault, password and all,
 // is skipped. A backup is imported once onto a new phone. A CSV gets imported twice, because the
 // first go was a try-out, or because half of it had been typed in by hand before giving up. Skipping
-// an exact copy loses nothing. One whose password differs is added beside the old one, since nothing
-// here knows which of the two is current.
+// an exact copy loses nothing. If the copy in the file has notes or a one-time code that the one in
+// the vault lacks, they are added to it. One that differs in anything else is added beside the old
+// one, since nothing here knows which of the two is current. Nothing is ever overwritten.
 //
 // The file is read again for the import and not kept from the check. In between there is a screen
 // somebody may sit on for a while, and a vault that has locked itself in the meantime should not
@@ -43,7 +45,7 @@ class ImportPasswordCsvUseCase(
                         logins = content.credentials.size,
                         withoutPassword = content.withoutPassword,
                         unreadable = content.unreadable,
-                        withExtras = content.withExtras,
+                        withoutCodes = content.withoutCodes,
                     )
                 }
         }
@@ -63,32 +65,78 @@ class ImportPasswordCsvUseCase(
 
             val alike = findAlike(content.credentials)
             val toOpen = alike.flatMap { it.second }.distinctBy { it.id }
-            // Opening a stored password costs as much as sealing a new one, so they count the same.
+            // Opening a stored entry costs about as much as sealing a new one, so they count the same.
             val steps = (toOpen.size + content.credentials.size).toFloat()
 
-            val passwords = HashMap<Long, String?>()
+            val stored = HashMap<Long, StoredCredential>()
             toOpen.forEachIndexed { index, summary ->
-                val stored = repository.getById(summary.id)
-                passwords[summary.id] = (stored as? StoredCredential.Readable)?.credential?.password
+                repository.getById(summary.id)?.let { stored[summary.id] = it }
                 onProgress((index + 1) / steps)
             }
 
-            val (known, new) = alike.partition { (credential, existing) ->
-                existing.any { passwords[it.id] == credential.password }
+            var alreadyThere = 0
+            val completed = LinkedHashMap<Long, StoredCredential.Readable>()
+            val new = alike.filter { (credential, existing) ->
+                val same = existing.firstNotNullOfOrNull { summary ->
+                    (stored[summary.id] as? StoredCredential.Readable)?.takeIf { it.agreesWith(credential) }
+                } ?: return@filter true
+                val whole = same.completedBy(credential)
+                if (whole == same) {
+                    alreadyThere++
+                } else {
+                    // Kept up to date, so that a second row for the same login is compared with
+                    // what the first one left behind.
+                    stored[whole.credential.id] = whole
+                    completed[whole.credential.id] = whole
+                }
+                false
             }
+
             val now = System.currentTimeMillis()
             val arriving = groupRepository.file(new.map { it.first })
                 .map { it.copy(createdAtEpochMillis = now, updatedAtEpochMillis = now) }
             if (arriving.isNotEmpty()) {
                 repository.addAll(arriving) { sealed -> onProgress((toOpen.size + sealed) / steps) }
             }
+            // After the new ones and one at a time. Stopping in between loses nothing: the next
+            // import of the same file finds what is still missing.
+            completed.values.forEachIndexed { index, whole ->
+                repository.update(whole.credential.copy(updatedAtEpochMillis = now), keep = whole.unreadable)
+                onProgress((toOpen.size + arriving.size + index + 1) / steps)
+            }
 
             CsvImport.Done(
                 added = arriving.size,
-                alreadyThere = known.size,
-                differentPassword = new.count { it.second.isNotEmpty() },
+                alreadyThere = alreadyThere,
+                completed = completed.size,
+                besideAnother = new.count { it.second.isNotEmpty() },
             )
         }
+
+    /**
+     * Whether this entry and [arriving] can be one and the same: the password matches, and nothing
+     * they both have differs. Notes that cannot be read count as different, because they might.
+     */
+    private fun StoredCredential.Readable.agreesWith(arriving: Credential): Boolean =
+        credential.password == arriving.password &&
+            (arriving.notes.isEmpty() || credential.notes == arriving.notes || lacks(CredentialField.NOTES)) &&
+            (arriving.totp == null || credential.totp == arriving.totp || lacks(CredentialField.ONE_TIME_CODE))
+
+    private fun StoredCredential.Readable.lacks(field: CredentialField): Boolean =
+        field !in unreadable && when (field) {
+            CredentialField.NOTES -> credential.notes.isBlank()
+            CredentialField.ONE_TIME_CODE -> credential.totp == null
+            else -> false
+        }
+
+    /** This entry with whatever it does not have and [arriving] does. */
+    private fun StoredCredential.Readable.completedBy(arriving: Credential): StoredCredential.Readable =
+        copy(
+            credential = credential.copy(
+                notes = credential.notes.ifBlank { arriving.notes },
+                totp = credential.totp ?: arriving.totp,
+            ),
+        )
 
     /** Deletes the file at [uri]. False if whoever keeps it would not. */
     suspend fun deleteFile(uri: String): Boolean = withContext(dispatcher) { documentStore.delete(uri) }
@@ -133,7 +181,8 @@ sealed interface CsvCheck {
         val logins: Int,
         val withoutPassword: Int,
         val unreadable: Int,
-        val withExtras: Int,
+        /** Logins that will come in without their one-time codes. See [PasswordCsvContent.Logins]. */
+        val withoutCodes: Int = 0,
     ) : CsvCheck
 
     data class Unusable(val reason: String) : CsvCheck
@@ -144,9 +193,11 @@ sealed interface CsvImport {
     data class Done(
         val added: Int,
         /** Skipped, because the same login with the same password was in the vault. */
-        val alreadyThere: Int,
-        /** Of the added ones, how many now sit beside an entry with another password. */
-        val differentPassword: Int,
+        val alreadyThere: Int = 0,
+        /** In the vault already, and given the notes or the one-time code they lacked. */
+        val completed: Int = 0,
+        /** Of the added ones, how many now sit beside an entry for the same login that differs. */
+        val besideAnother: Int = 0,
     ) : CsvImport
 
     data class Failed(val reason: String) : CsvImport

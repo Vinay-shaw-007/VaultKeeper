@@ -9,9 +9,12 @@ import com.vaultkeeper.app.data.local.GroupWithCount
 import com.vaultkeeper.app.data.local.NewCredentialRow
 import com.vaultkeeper.app.domain.autofill.AutofillLink
 import com.vaultkeeper.app.domain.model.Credential
+import com.vaultkeeper.app.domain.model.CredentialExtras
+import com.vaultkeeper.app.domain.model.CredentialField
 import com.vaultkeeper.app.domain.model.CredentialGroup
 import com.vaultkeeper.app.domain.model.CredentialSummary
 import com.vaultkeeper.app.domain.model.StoredCredential
+import com.vaultkeeper.app.domain.totp.TotpKey
 import com.vaultkeeper.app.security.EncryptedPayload
 import com.vaultkeeper.app.security.KeystoreManager
 import java.security.GeneralSecurityException
@@ -42,10 +45,13 @@ internal fun CredentialSummaryWithGroup.toDomain(): CredentialSummary = Credenti
     group = group?.toDomain(),
     createdAtEpochMillis = credential.createdAt,
     updatedAtEpochMillis = credential.updatedAt,
+    hasNotes = credential.hasNotes,
+    hasTotp = credential.hasTotp,
 )
 
-/** Decrypts the stored password and widens the joined row into the domain model. */
+/** Decrypts what is sealed in the stored entry and widens the joined row into the domain model. */
 internal fun CredentialWithGroup.toDomain(keystore: KeystoreManager): StoredCredential {
+    val extras = credential.openExtras(keystore)
     val password = keystore.decryptOrNull(credential.encryptedPassword)
         ?: return StoredCredential.Damaged(
             CredentialSummary(
@@ -56,7 +62,10 @@ internal fun CredentialWithGroup.toDomain(keystore: KeystoreManager): StoredCred
                 group = group?.toDomain(),
                 createdAtEpochMillis = credential.createdAt,
                 updatedAtEpochMillis = credential.updatedAt,
+                hasNotes = credential.encryptedNotes != null,
+                hasTotp = credential.encryptedTotp != null,
             ),
+            extras,
         )
     return StoredCredential.Readable(
         Credential(
@@ -69,12 +78,29 @@ internal fun CredentialWithGroup.toDomain(keystore: KeystoreManager): StoredCred
             createdAtEpochMillis = credential.createdAt,
             updatedAtEpochMillis = credential.updatedAt,
             links = links.map { it.toDomain() },
+            notes = extras.notes,
+            totp = extras.totp,
         ),
+        extras.unreadable,
     )
 }
 
-/** Three exceptions, because there are three ways for a stored password not to open. */
-private fun KeystoreManager.decryptOrNull(stored: String): String? = try {
+/** Decrypts the notes and the one-time code key. Costs nothing for an entry that has neither. */
+internal fun CredentialEntity.openExtras(keystore: KeystoreManager): CredentialExtras {
+    val notes = encryptedNotes?.let(keystore::decryptOrNull)
+    val totp = encryptedTotp?.let(keystore::decryptOrNull)?.let(TotpKey::parse)
+    return CredentialExtras(
+        notes = notes.orEmpty(),
+        totp = totp,
+        unreadable = buildSet {
+            if (encryptedNotes != null && notes == null) add(CredentialField.NOTES)
+            if (encryptedTotp != null && totp == null) add(CredentialField.ONE_TIME_CODE)
+        },
+    )
+}
+
+/** Three exceptions, because there are three ways for something stored not to open. */
+internal fun KeystoreManager.decryptOrNull(stored: String): String? = try {
     String(decrypt(EncryptedPayload.fromBase64String(stored)))
 } catch (_: GeneralSecurityException) {
     // It was sealed with another key, or it has been altered.
@@ -88,7 +114,7 @@ private fun KeystoreManager.decryptOrNull(stored: String): String? = try {
 }
 
 /**
- * Encrypts the password and narrows the model into a storable row.
+ * Encrypts what has to be sealed and narrows the model into a storable row.
  *
  * Every call produces a different ciphertext for the same password, because the Keystore key is
  * created with randomized encryption required and so mints a fresh IV per operation. That is why
@@ -97,17 +123,35 @@ private fun KeystoreManager.decryptOrNull(stored: String): String? = try {
  * Only `group?.id` crosses back. The group's *name* is not written from here under any
  * circumstances -- it belongs to the credential_groups row that owns it, and a credential carrying
  * a name is a read convenience, never an instruction to create or rename anything.
+ *
+ * With [stored], the fields in [keep] are taken over from it as they are, without being opened.
  */
-internal fun Credential.toEntity(keystore: KeystoreManager): CredentialEntity = CredentialEntity(
+internal fun Credential.toEntity(
+    keystore: KeystoreManager,
+    stored: CredentialEntity? = null,
+    keep: Set<CredentialField> = emptySet(),
+): CredentialEntity = CredentialEntity(
     id = id,
     siteName = siteName,
     siteUrl = siteUrl,
     username = username,
-    encryptedPassword = keystore.encrypt(password.toByteArray()).toBase64String(),
+    encryptedPassword = keystore.seal(password),
     groupId = group?.id?.takeIf { it != CredentialGroup.NO_ID },
     createdAt = createdAtEpochMillis,
     updatedAt = updatedAtEpochMillis,
+    encryptedNotes = if (stored != null && CredentialField.NOTES in keep) {
+        stored.encryptedNotes
+    } else {
+        notes.ifBlank { null }?.let(keystore::seal)
+    },
+    encryptedTotp = if (stored != null && CredentialField.ONE_TIME_CODE in keep) {
+        stored.encryptedTotp
+    } else {
+        totp?.let { keystore.seal(it.toUri()) }
+    },
 )
+
+private fun KeystoreManager.seal(text: String): String = encrypt(text.toByteArray()).toBase64String()
 
 /** A row to insert, with its links. The id the links belong to is filled in by the DAO. */
 internal fun Credential.toNewRow(keystore: KeystoreManager): NewCredentialRow =

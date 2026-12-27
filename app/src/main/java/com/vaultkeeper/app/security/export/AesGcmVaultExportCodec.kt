@@ -5,6 +5,7 @@ import com.vaultkeeper.app.domain.export.ImportOutcome
 import com.vaultkeeper.app.domain.export.VaultExportCodec
 import com.vaultkeeper.app.domain.model.Credential
 import com.vaultkeeper.app.domain.model.CredentialGroup
+import com.vaultkeeper.app.domain.totp.TotpKey
 import kotlinx.serialization.json.Json
 import java.security.GeneralSecurityException
 import java.security.SecureRandom
@@ -235,6 +236,8 @@ class AesGcmVaultExportCodec : VaultExportCodec {
         createdAt = createdAtEpochMillis,
         updatedAt = updatedAtEpochMillis,
         links = links.map { ExportedLink(it.packageName, it.certificate, it.webHost, it.label) },
+        notes = notes.ifBlank { null },
+        totp = totp?.toUri(),
     )
 
     // Id is left at NO_ID so the importing device assigns its own. See ExportPayload for why the
@@ -254,6 +257,8 @@ class AesGcmVaultExportCodec : VaultExportCodec {
         createdAtEpochMillis = createdAt,
         updatedAtEpochMillis = updatedAt,
         links = links.map { AutofillLink(it.packageName, it.certificate, it.webHost, it.label) },
+        notes = notes.orEmpty(),
+        totp = totp?.let(TotpKey::parse),
     )
 
     companion object {

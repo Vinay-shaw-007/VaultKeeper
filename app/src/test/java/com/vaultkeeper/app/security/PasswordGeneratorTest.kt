@@ -1,7 +1,8 @@
 package com.vaultkeeper.app.security
 
+import com.vaultkeeper.app.domain.password.CharacterKind
+import com.vaultkeeper.app.domain.password.PasswordRecipe
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -15,8 +16,32 @@ class PasswordGeneratorTest {
 
     @Test
     fun `the default password is sixteen characters`() {
-        assertEquals(PasswordGenerator.DEFAULT_LENGTH, generator.generate().length)
-        assertEquals(24, generator.generate(24).length)
+        assertEquals(16, generator.generate().length)
+    }
+
+    @Test
+    fun `every length is exactly that length`() {
+        PasswordRecipe.LENGTHS.forEach { length ->
+            assertEquals(length, generator.generate(PasswordRecipe(length = length)).length)
+        }
+    }
+
+    @Test
+    fun `only what was asked for, and some of each`() {
+        CharacterKind.entries.forEach { left ->
+            val kinds = CharacterKind.entries.toSet() - left
+            repeat(50) {
+                val password = generator.generate(PasswordRecipe(length = 8, kinds = kinds))
+                assertTrue("$left in $password", password.none { it in left.characters })
+                kinds.forEach { kind -> assertTrue("no $kind in $password", password.any { it in kind.characters }) }
+            }
+        }
+    }
+
+    @Test
+    fun `look-alikes stay out`() {
+        val recipe = PasswordRecipe(length = 64, avoidLookAlikes = true)
+        repeat(50) { assertTrue(generator.generate(recipe).none { it in "O0oIl1|" }) }
     }
 
     @Test
@@ -53,7 +78,8 @@ class PasswordGeneratorTest {
     }
 
     @Test
-    fun `a length too short to fit every class is rejected`() {
-        assertThrows(IllegalArgumentException::class.java) { generator.generate(3) }
+    fun `a PIN of four digits really is four digits`() {
+        val pin = generator.generate(PasswordRecipe(length = 4, kinds = setOf(CharacterKind.DIGITS)))
+        assertTrue(pin, pin.length == 4 && pin.all { it in '0'..'9' })
     }
 }

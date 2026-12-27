@@ -6,7 +6,10 @@ import com.vaultkeeper.app.data.local.OpenVault
 import com.vaultkeeper.app.data.local.VaultConnection
 import com.vaultkeeper.app.domain.autofill.AutofillLink
 import com.vaultkeeper.app.domain.model.Credential
+import com.vaultkeeper.app.domain.model.CredentialExtras
+import com.vaultkeeper.app.domain.model.CredentialField
 import com.vaultkeeper.app.domain.model.StoredCredential
+import com.vaultkeeper.app.domain.totp.TotpKey
 import com.vaultkeeper.app.security.EncryptedPayload
 import com.vaultkeeper.app.security.FakeKeyProvider
 import com.vaultkeeper.app.security.KeyProvider
@@ -157,6 +160,72 @@ class CredentialRepositoryImplTest {
     }
 
     @Test
+    fun `notes and the one-time code key are sealed, and say only that they are there`() = runTest {
+        val id = repository.add(credential().copy(notes = "recovery 1234", totp = TOTP))
+
+        val row = dao.rows.value.single()
+        assertFalse(row.encryptedNotes!!.contains("recovery") || row.encryptedTotp!!.contains(TOTP.secret))
+        val summary = repository.observeById(id).first()!!
+        assertTrue(summary.hasNotes && summary.hasTotp)
+
+        assertEquals(CredentialExtras("recovery 1234", TOTP), repository.getExtras(id))
+        val loaded = readable(repository.getById(id))!!
+        assertEquals("recovery 1234", loaded.notes)
+        assertEquals(TOTP, loaded.totp)
+    }
+
+    @Test
+    fun `an entry with neither stores neither and costs one decryption`() = runTest {
+        val id = repository.add(credential().copy(notes = "  "))
+        keyProvider.threads.clear()
+
+        assertNull(dao.rows.value.single().encryptedNotes)
+        repository.getById(id)
+        repository.getExtras(id)
+
+        assertEquals(1, keyProvider.threads.size)
+    }
+
+    @Test
+    fun `asking for the password opens the password and nothing else`() = runTest {
+        val id = repository.add(credential().copy(notes = "codes", totp = TOTP))
+        keyProvider.threads.clear()
+
+        assertEquals(PLAINTEXT, repository.getPassword(id))
+        assertNull(repository.getPassword(id + 999))
+
+        assertEquals(1, keyProvider.threads.size)
+    }
+
+    @Test
+    fun `notes that will not open are reported, and an edit can leave them where they are`() = runTest {
+        val id = repository.add(credential().copy(notes = "codes", totp = TOTP))
+        val broken = dao.rows.value.single().encryptedNotes!!.flipLastByte()
+        dao.rows.value = dao.rows.value.map { it.copy(encryptedNotes = broken) }
+
+        val stored = repository.getById(id) as StoredCredential.Readable
+        assertEquals(setOf(CredentialField.NOTES), stored.unreadable)
+        assertEquals(TOTP, stored.credential.totp)
+
+        repository.update(stored.credential.copy(password = "new"), keep = stored.unreadable)
+
+        assertEquals("new", repository.getPassword(id))
+        // The very same ciphertext, in case the reason it would not open goes away.
+        assertEquals(broken, dao.rows.value.single().encryptedNotes)
+        assertEquals(TOTP, repository.getExtras(id)?.totp)
+    }
+
+    @Test
+    fun `an update takes notes and key out when they are cleared`() = runTest {
+        val id = repository.add(credential().copy(notes = "codes", totp = TOTP))
+
+        repository.update(credential(id = id))
+
+        assertNull(dao.rows.value.single().encryptedNotes)
+        assertNull(dao.rows.value.single().encryptedTotp)
+    }
+
+    @Test
     fun `adding many reports each one`() = runTest {
         val seen = mutableListOf<Int>()
 
@@ -250,8 +319,9 @@ class CredentialRepositoryImplTest {
             repository.update(credential(id = id))
             repository.getById(id)
             repository.getAll()
+            repository.getPassword(id)
 
-            assertEquals(6, keyProvider.threads.size)
+            assertEquals(7, keyProvider.threads.size)
             assertTrue(keyProvider.threads.all { it.startsWith("keystore") })
         } finally {
             executor.shutdown()
@@ -260,5 +330,6 @@ class CredentialRepositoryImplTest {
 
     private companion object {
         const val PLAINTEXT = "correct-horse-battery-staple"
+        val TOTP = TotpKey("JBSWY3DPEHPK3PXP", digits = 8)
     }
 }

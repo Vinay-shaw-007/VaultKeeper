@@ -1,8 +1,11 @@
 package com.vaultkeeper.app.di
 
+import com.vaultkeeper.app.domain.backup.BackupLog
 import com.vaultkeeper.app.domain.export.DocumentStore
 import com.vaultkeeper.app.domain.export.VaultExportCodec
 import com.vaultkeeper.app.domain.repository.AutofillLinkRepository
+import com.vaultkeeper.app.domain.password.PasswordAudit
+import com.vaultkeeper.app.domain.password.PasswordStrength
 import com.vaultkeeper.app.domain.repository.CredentialRepository
 import com.vaultkeeper.app.domain.repository.GroupRepository
 import com.vaultkeeper.app.domain.usecase.AddCredentialUseCase
@@ -17,7 +20,7 @@ import com.vaultkeeper.app.domain.usecase.GetCredentialsUseCase
 import com.vaultkeeper.app.domain.usecase.ImportPasswordCsvUseCase
 import com.vaultkeeper.app.domain.usecase.ImportVaultUseCase
 import com.vaultkeeper.app.domain.usecase.RenameGroupUseCase
-import com.vaultkeeper.app.domain.usecase.RevealCredentialUseCase
+import com.vaultkeeper.app.domain.usecase.RevealPasswordUseCase
 import com.vaultkeeper.app.domain.usecase.SearchCredentialsUseCase
 import com.vaultkeeper.app.domain.usecase.UpdateCredentialUseCase
 import dagger.Module
@@ -82,8 +85,14 @@ object DomainModule {
         DeleteCredentialUseCase(repository)
 
     @Provides
-    fun provideRevealCredentialUseCase(repository: CredentialRepository): RevealCredentialUseCase =
-        RevealCredentialUseCase(repository)
+    fun provideRevealPasswordUseCase(repository: CredentialRepository): RevealPasswordUseCase =
+        RevealPasswordUseCase(repository)
+
+    // The one thing here that keeps something: what it has worked out about each password. It is not
+    // a singleton, so that this goes with the screen that asked.
+    @Provides
+    fun providePasswordAudit(repository: CredentialRepository, strength: PasswordStrength): PasswordAudit =
+        PasswordAudit(repository, strength, Dispatchers.Default)
 
     @Provides
     fun provideSearchCredentialsUseCase(repository: CredentialRepository): SearchCredentialsUseCase =
@@ -99,8 +108,9 @@ object DomainModule {
         groupRepository: GroupRepository,
         codec: VaultExportCodec,
         documentStore: DocumentStore,
+        backupLog: BackupLog,
     ): ExportVaultUseCase =
-        ExportVaultUseCase(repository, groupRepository, codec, documentStore, Dispatchers.Default)
+        ExportVaultUseCase(repository, groupRepository, codec, documentStore, backupLog, Dispatchers.Default)
 
     @Provides
     fun provideImportVaultUseCase(
@@ -108,8 +118,9 @@ object DomainModule {
         groupRepository: GroupRepository,
         codec: VaultExportCodec,
         documentStore: DocumentStore,
+        backupLog: BackupLog,
     ): ImportVaultUseCase =
-        ImportVaultUseCase(repository, groupRepository, codec, documentStore, Dispatchers.Default)
+        ImportVaultUseCase(repository, groupRepository, codec, documentStore, backupLog, Dispatchers.Default)
 
     @Provides
     fun provideImportPasswordCsvUseCase(

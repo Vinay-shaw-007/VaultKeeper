@@ -14,6 +14,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.editableText
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import com.vaultkeeper.app.R
 
 // LEARN: The box for anything secret that is too long for the PIN pad. It tells the keyboard not to
@@ -21,6 +24,10 @@ import com.vaultkeeper.app.R
 // PIN has a pad of its own; a passphrase is long and arbitrary, and needs a real keyboard. It also
 // refuses to copy or cut, so the only way a password gets onto the clipboard is the button that
 // clears it again.
+//
+// While it shows dots it has to say dots as well. The library's field draws them and hands the real
+// text to every accessibility service on the phone, which Android's own password box does not do. So
+// what it says is replaced here, by a modifier that is applied after the field's own.
 //
 // The caller owns [state] and must keep it in `remember { TextFieldState() }`. The obvious
 // rememberTextFieldState() saves the text with the screen, and Android writes that to disk.
@@ -55,6 +62,12 @@ fun SecretField(
                 )
             }
         },
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().then(
+            if (revealed) {
+                Modifier
+            } else {
+                Modifier.semantics { editableText = AnnotatedString("•".repeat(state.text.length)) }
+            },
+        ),
     )
 }

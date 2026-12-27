@@ -4,19 +4,23 @@ import android.util.Patterns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vaultkeeper.app.domain.model.Credential
+import com.vaultkeeper.app.domain.model.CredentialExtras
 import com.vaultkeeper.app.domain.model.CredentialField
 import com.vaultkeeper.app.domain.model.CredentialGroup
 import com.vaultkeeper.app.domain.model.CredentialInfo
 import com.vaultkeeper.app.domain.model.CredentialMatching
 import com.vaultkeeper.app.domain.model.DuplicateMatch
 import com.vaultkeeper.app.domain.model.StoredCredential
+import com.vaultkeeper.app.domain.password.PasswordRecipe
 import com.vaultkeeper.app.domain.repository.AutofillLinkRepository
 import com.vaultkeeper.app.domain.repository.CredentialRepository
+import com.vaultkeeper.app.domain.totp.TotpKey
 import com.vaultkeeper.app.domain.usecase.AddCredentialUseCase
 import com.vaultkeeper.app.domain.usecase.FindAutofillCredentialsUseCase
 import com.vaultkeeper.app.domain.usecase.FindDuplicateCredentialsUseCase
 import com.vaultkeeper.app.domain.usecase.GetCredentialGroupsUseCase
 import com.vaultkeeper.app.domain.usecase.UpdateCredentialUseCase
+import com.vaultkeeper.app.security.GeneratorSettings
 import com.vaultkeeper.app.security.PasswordGenerator
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -35,6 +39,9 @@ data class CredentialFormState(
     val siteUrl: String = "",
     val username: String = "",
     val password: String = "",
+    val notes: String = "",
+    /** The one-time code key as it was typed or pasted. */
+    val totp: String = "",
     /** The group this credential will be filed under; null is ungrouped. */
     val group: CredentialGroup? = null,
     /**
@@ -58,10 +65,29 @@ data class CredentialFormState(
     val stored: Boolean = false,
     /** The entry is here but its password could not be decrypted, so it has to be typed again. */
     val passwordUnreadable: Boolean = false,
+    /** Notes or a one-time code key that are stored and could not be decrypted. */
+    val unreadableExtras: Set<CredentialField> = emptySet(),
 ) {
-    /** The URL is optional; a blank one is valid, a malformed one is not. */
+    /** What the one-time codes will be made from, or null if nothing usable has been typed. */
+    val totpKey: TotpKey? by lazy(LazyThreadSafetyMode.NONE) { TotpKey.parse(totp) }
+
+    val totpError: Boolean get() = totp.isNotBlank() && totpKey == null
+
+    /** The URL is optional; a blank one is valid, a malformed one is not. The same goes for the key. */
     val canSave: Boolean
-        get() = username.isNotBlank() && password.isNotBlank() && urlError == null
+        get() = username.isNotBlank() && password.isNotBlank() && urlError == null && !totpError
+
+    /**
+     * What an edit must leave as it is stored: whatever could not be read and has not been typed
+     * again. Saving the empty box over it would destroy notes that may open again tomorrow.
+     */
+    val keep: Set<CredentialField>
+        get() = buildSet {
+            if (CredentialField.NOTES in unreadableExtras && notes.isBlank()) add(CredentialField.NOTES)
+            if (CredentialField.ONE_TIME_CODE in unreadableExtras && totp.isBlank()) {
+                add(CredentialField.ONE_TIME_CODE)
+            }
+        }
 }
 
 /**
@@ -104,6 +130,7 @@ class CredentialFormViewModel @Inject constructor(
     private val updateCredential: UpdateCredentialUseCase,
     private val getCredentialGroups: GetCredentialGroupsUseCase,
     private val passwordGenerator: PasswordGenerator,
+    private val generatorSettings: GeneratorSettings,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(CredentialFormState())
@@ -123,7 +150,10 @@ class CredentialFormViewModel @Inject constructor(
     private var pendingCandidate: Credential? = null
 
     /** What the existing entry would become if the answer is Update. */
-    private var pendingUpdate: Credential? = null
+    private var pendingUpdate: Update? = null
+
+    /** [credential] over the stored entry with its id, leaving the fields in [keep] alone. */
+    private class Update(val credential: Credential, val keep: Set<CredentialField>)
 
     // Collected for the whole life of the form rather than while-subscribed, because the picker
     // needs the list the instant it is opened and this ViewModel dies with the screen anyway.
@@ -170,6 +200,11 @@ class CredentialFormViewModel @Inject constructor(
                 is StoredCredential.Readable -> stored.credential
                 is StoredCredential.Damaged -> stored.summary
             }
+            val extras = when (stored) {
+                is StoredCredential.Readable ->
+                    CredentialExtras(stored.credential.notes, stored.credential.totp, stored.unreadable)
+                is StoredCredential.Damaged -> stored.extras
+            }
             createdAt = existing.createdAtEpochMillis
             // copy() rather than a fresh CredentialFormState: the groups collector may already have
             // filled availableGroups, and building a new object from scratch would silently throw
@@ -181,6 +216,9 @@ class CredentialFormViewModel @Inject constructor(
                     username = existing.username,
                     password = (stored as? StoredCredential.Readable)?.credential?.password.orEmpty(),
                     passwordUnreadable = stored is StoredCredential.Damaged,
+                    notes = extras.notes,
+                    totp = extras.totp?.toText().orEmpty(),
+                    unreadableExtras = extras.unreadable,
                     group = existing.group,
                     urlError = null,
                     loading = false,
@@ -225,6 +263,10 @@ class CredentialFormViewModel @Inject constructor(
 
     fun onPasswordChange(value: String) = _state.update { it.copy(password = value) }
 
+    fun onNotesChange(value: String) = _state.update { it.copy(notes = value) }
+
+    fun onTotpChange(value: String) = _state.update { it.copy(totp = value) }
+
     /** Picks an existing group, or null to leave the credential ungrouped. Never creates one. */
     fun onGroupChange(group: CredentialGroup?) = _state.update { it.copy(group = group) }
 
@@ -232,7 +274,15 @@ class CredentialFormViewModel @Inject constructor(
         it.copy(siteUrl = value, urlError = validateUrl(value))
     }
 
-    fun generatePassword(): String = passwordGenerator.generate()
+    /** What the generator was last set to. */
+    val generatorRecipe: PasswordRecipe get() = generatorSettings.recipe
+
+    fun generatePassword(recipe: PasswordRecipe): String = passwordGenerator.generate(recipe)
+
+    /** Kept when a password made this way is used, and not for every setting tried on the way. */
+    fun onRecipeUsed(recipe: PasswordRecipe) {
+        generatorSettings.recipe = recipe
+    }
 
     /**
      * Validates, then checks for an existing credential that looks like this one before writing.
@@ -275,7 +325,7 @@ class CredentialFormViewModel @Inject constructor(
                 duplicatePrompt = DuplicatePrompt(
                     primary = primary,
                     others = matches.size - 1,
-                    changes = CredentialMatching.changedFields(update, stored),
+                    changes = CredentialMatching.changedFields(update.credential, stored, update.keep),
                     // LEARN: Offered on add, withheld on edit, and the asymmetry is not an
                     // oversight. On add, "update the existing one" is unambiguous: there is one
                     // stored row and the typed values replace it. While editing row A into
@@ -313,19 +363,33 @@ class CredentialFormViewModel @Inject constructor(
         return (suggestedThere + alike).distinctBy { it.existing.id }
     }
 
-    private fun updateOf(existing: CredentialInfo, candidate: Credential): Credential =
+    // An empty box is not an instruction to delete. Whoever adds a login again with a new password
+    // does not know, or has forgotten, that the entry already there has recovery codes in its notes.
+    private fun updateOf(existing: CredentialInfo, candidate: Credential): Update =
         if (draft == null) {
-            candidate.copy(id = existing.id, createdAtEpochMillis = existing.createdAtEpochMillis)
+            Update(
+                credential = candidate.copy(
+                    id = existing.id,
+                    createdAtEpochMillis = existing.createdAtEpochMillis,
+                ),
+                keep = buildSet {
+                    if (candidate.notes.isBlank()) add(CredentialField.NOTES)
+                    if (candidate.totp == null) add(CredentialField.ONE_TIME_CODE)
+                },
+            )
         } else {
-            Credential(
-                id = existing.id,
-                siteName = existing.siteName,
-                // Only where there was none, so that it is found by its address from now on.
-                siteUrl = existing.siteUrl?.ifBlank { null } ?: candidate.siteUrl,
-                username = existing.username,
-                password = candidate.password,
-                group = existing.group,
-                createdAtEpochMillis = existing.createdAtEpochMillis,
+            Update(
+                credential = Credential(
+                    id = existing.id,
+                    siteName = existing.siteName,
+                    // Only where there was none, so that it is found by its address from now on.
+                    siteUrl = existing.siteUrl?.ifBlank { null } ?: candidate.siteUrl,
+                    username = existing.username,
+                    password = candidate.password,
+                    group = existing.group,
+                    createdAtEpochMillis = existing.createdAtEpochMillis,
+                ),
+                keep = setOf(CredentialField.NOTES, CredentialField.ONE_TIME_CODE),
             )
         }
 
@@ -351,8 +415,8 @@ class CredentialFormViewModel @Inject constructor(
         _state.update { it.copy(duplicatePrompt = null, loading = true) }
 
         viewModelScope.launch {
-            updateCredential(update)
-            draft?.link?.let { links.add(update.id, it) }
+            updateCredential(update.credential, update.keep)
+            draft?.link?.let { links.add(update.credential.id, it) }
             _saved.emit(Unit)
         }
     }
@@ -369,7 +433,7 @@ class CredentialFormViewModel @Inject constructor(
     }
 
     private suspend fun persist(candidate: Credential) {
-        if (editingId == null) addCredential(candidate) else updateCredential(candidate)
+        if (editingId == null) addCredential(candidate) else updateCredential(candidate, _state.value.keep)
         _saved.emit(Unit)
     }
 
@@ -386,6 +450,8 @@ class CredentialFormViewModel @Inject constructor(
         // losing it would corrupt the "oldest updated" ordering.
         createdAtEpochMillis = createdAt,
         links = listOfNotNull(draft?.link),
+        notes = current.notes.trim(),
+        totp = current.totpKey,
     )
 
     /**

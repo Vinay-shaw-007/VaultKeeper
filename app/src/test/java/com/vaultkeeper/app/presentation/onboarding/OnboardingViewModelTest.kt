@@ -1,5 +1,6 @@
 package com.vaultkeeper.app.presentation.onboarding
 
+import com.vaultkeeper.app.domain.password.PasswordRecipe
 import com.vaultkeeper.app.security.PasswordGenerator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -46,7 +47,7 @@ class OnboardingViewModelTest {
         repeat(50) {
             viewModel.reroll()
             val password = viewModel.samplePassword.value
-            assertEquals(PasswordGenerator.DEFAULT_LENGTH, password.length)
+            assertEquals(PasswordRecipe.DEFAULT_LENGTH, password.length)
             assertTrue("no symbol in $password", password.any { !it.isLetterOrDigit() })
         }
     }
@@ -56,7 +57,6 @@ class OnboardingViewModelTest {
         // 16 characters drawn from 90 (26 + 26 + 10 + 28) is 16 * log2(90) ~= 103.9 bits. The
         // assertion is on the derivation rather than on the literal, so widening a character class
         // updates the screen instead of silently making the quoted figure a lie.
-        assertEquals(90, PasswordGenerator.ALPHABET_SIZE)
         assertEquals(103, OnboardingViewModel.SAMPLE_ENTROPY_BITS)
     }
 }

@@ -13,6 +13,9 @@ import com.vaultkeeper.app.domain.usecase.FindAutofillCredentialsUseCase
 import com.vaultkeeper.app.domain.usecase.FindDuplicateCredentialsUseCase
 import com.vaultkeeper.app.domain.usecase.GetCredentialGroupsUseCase
 import com.vaultkeeper.app.domain.usecase.UpdateCredentialUseCase
+import com.vaultkeeper.app.domain.password.PasswordRecipe
+import com.vaultkeeper.app.domain.totp.TotpKey
+import com.vaultkeeper.app.security.GeneratorSettings
 import com.vaultkeeper.app.security.PasswordGenerator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -44,6 +47,9 @@ class CredentialFormViewModelTest {
     private val repository = FakeCredentialRepository()
     private val groupRepository = FakeGroupRepository()
     private val links = FakeAutofillLinkRepository()
+    private val generatorSettings = object : GeneratorSettings {
+        override var recipe = PasswordRecipe()
+    }
 
     private val production = CredentialGroup(id = 1, name = "Production")
 
@@ -66,6 +72,7 @@ class CredentialFormViewModelTest {
         updateCredential = UpdateCredentialUseCase(repository),
         getCredentialGroups = GetCredentialGroupsUseCase(groupRepository),
         passwordGenerator = PasswordGenerator(),
+        generatorSettings = generatorSettings,
     )
 
     private fun fill(
@@ -400,6 +407,126 @@ class CredentialFormViewModelTest {
         // row 9 -- leaving the edit unapplied -- or merging the two, which deletes a credential
         // with no undo. The warning is worth showing; the destructive shortcut is not.
         assertFalse(prompt.canUpdate)
+    }
+
+    // ---- Notes, one-time codes and the generator --------------------------------------------
+
+    private val key = TotpKey("JBSWY3DPEHPK3PXP")
+
+    @Test
+    fun `notes and a pasted key are saved, and something that is no key is not`() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        fill(viewModel)
+        viewModel.onNotesChange(" codes \n")
+        viewModel.onTotpChange("not a key!")
+        assertTrue(viewModel.state.value.totpError)
+        assertFalse(viewModel.state.value.canSave)
+
+        viewModel.onTotpChange("jbsw y3dp ehpk 3pxp")
+        viewModel.onSave()
+        runCurrent()
+
+        assertEquals("codes", repository.stored.value.single().notes)
+        assertEquals(key, repository.stored.value.single().totp)
+    }
+
+    @Test
+    fun `an edit shows notes and key, and clearing them takes them out`() = runTest(dispatcher) {
+        repository.stored.value = listOf(storedDuplicate().copy(notes = "codes", totp = key))
+        val viewModel = viewModel()
+        viewModel.load(9L)
+        runCurrent()
+        assertEquals("codes", viewModel.state.value.notes)
+        assertEquals(key, viewModel.state.value.totpKey)
+
+        viewModel.onNotesChange("")
+        viewModel.onTotpChange("")
+        viewModel.onSave()
+        runCurrent()
+
+        assertEquals("", repository.stored.value.single().notes)
+        assertNull(repository.stored.value.single().totp)
+    }
+
+    @Test
+    fun `notes that cannot be read survive an edit, unless new ones are typed`() = runTest(dispatcher) {
+        repository.stored.value = listOf(storedDuplicate().copy(notes = "sealed", totp = key))
+        repository.unreadableExtras[9] = setOf(CredentialField.NOTES, CredentialField.ONE_TIME_CODE)
+        val viewModel = viewModel()
+        viewModel.load(9L)
+        runCurrent()
+        assertEquals("", viewModel.state.value.notes)
+
+        viewModel.onPasswordChange("new")
+        viewModel.onTotpChange("GEZDGNBVGY3TQOJQ")
+        viewModel.onSave()
+        runCurrent()
+
+        val stored = repository.stored.value.single()
+        assertEquals("new", stored.password)
+        assertEquals("sealed", stored.notes)
+        assertEquals(TotpKey("GEZDGNBVGY3TQOJQ"), stored.totp)
+    }
+
+    @Test
+    fun `updating a look-alike keeps the notes and key the new one lacks`() = runTest(dispatcher) {
+        repository.stored.value = listOf(storedDuplicate().copy(notes = "codes", totp = key))
+        val viewModel = viewModel()
+        fill(viewModel)
+        viewModel.onSave()
+        runCurrent()
+
+        // Nor does the dialog say that they would change.
+        assertEquals(setOf(CredentialField.PASSWORD), viewModel.state.value.duplicatePrompt?.changes)
+        viewModel.onUpdateExisting()
+        runCurrent()
+
+        val stored = repository.stored.value.single()
+        assertEquals("hunter2", stored.password)
+        assertEquals("codes", stored.notes)
+        assertEquals(key, stored.totp)
+    }
+
+    @Test
+    fun `updating a look-alike says when notes would be replaced`() = runTest(dispatcher) {
+        repository.stored.value = listOf(storedDuplicate(password = "hunter2").copy(notes = "codes"))
+        val viewModel = viewModel()
+        fill(viewModel)
+        viewModel.onNotesChange("other")
+        viewModel.onSave()
+        runCurrent()
+
+        assertEquals(setOf(CredentialField.NOTES), viewModel.state.value.duplicatePrompt?.changes)
+    }
+
+    @Test
+    fun `a login from another app leaves the notes and key of the entry it updates`() = runTest(dispatcher) {
+        repository.stored.value = listOf(
+            storedDuplicate().copy(siteName = "Bank App", username = "alice", notes = "codes", totp = key),
+        )
+        val viewModel = viewModel()
+        viewModel.prefill(appDraft())
+        runCurrent()
+        viewModel.onSave()
+        runCurrent()
+        viewModel.onUpdateExisting()
+        runCurrent()
+
+        val stored = repository.stored.value.single()
+        assertEquals("typed", stored.password)
+        assertEquals("codes", stored.notes)
+        assertEquals(key, stored.totp)
+    }
+
+    @Test
+    fun `the generator remembers the settings that were used`() {
+        val recipe = PasswordRecipe(length = 20, avoidLookAlikes = true)
+        val viewModel = viewModel()
+
+        assertEquals(20, viewModel.generatePassword(recipe).length)
+        assertEquals(PasswordRecipe(), viewModel.generatorRecipe)
+        viewModel.onRecipeUsed(recipe)
+        assertEquals(recipe, viewModel().generatorRecipe)
     }
 
     // ---- A login that was just typed into another app ----------------------------------------

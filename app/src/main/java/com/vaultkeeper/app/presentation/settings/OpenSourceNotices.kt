@@ -33,6 +33,7 @@ object OpenSourceNotices {
 
     private const val APACHE_2 = "Apache License 2.0"
     private const val PUBLIC_DOMAIN = "Public domain"
+    private const val MIT = "MIT licence"
 
     val all: List<OpenSourceNotice> = listOf(
         OpenSourceNotice(
@@ -80,11 +81,18 @@ object OpenSourceNotices {
             licence = APACHE_2,
             groups = listOf("org.jspecify", "com.google.code.findbugs"),
         ),
+        OpenSourceNotice(
+            name = "zxcvbn4j and zxcvbn",
+            owner = "Nulab Inc, Dan Wheeler and Dropbox, Inc.",
+            licence = MIT,
+            groups = listOf("com.nulab-inc"),
+        ),
     )
 
     val texts: List<LicenceText> = listOf(
         LicenceText("SQLCipher licence", R.raw.licence_sqlcipher),
         LicenceText("Jakarta Dependency Injection notice", R.raw.notice_jakarta_inject),
+        LicenceText("zxcvbn licences", R.raw.licence_zxcvbn),
         LicenceText(APACHE_2, R.raw.licence_apache_2),
     )
 }

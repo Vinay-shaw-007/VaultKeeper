@@ -8,7 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** JVM unit test. */
-class RevealCredentialUseCaseTest {
+class RevealPasswordUseCaseTest {
 
     private val repository = FakeCredentialRepository().apply {
         stored.value = listOf(
@@ -16,11 +16,11 @@ class RevealCredentialUseCaseTest {
             Credential(id = 2, siteName = "Bank", username = "alice", password = "swordfish"),
         )
     }
-    private val revealCredential = RevealCredentialUseCase(repository)
+    private val revealPassword = RevealPasswordUseCase(repository)
 
     @Test
-    fun `it opens the one credential asked for`() = runTest {
-        assertEquals("swordfish", revealCredential(2)?.password)
+    fun `it opens the one password asked for`() = runTest {
+        assertEquals("swordfish", revealPassword(2))
         assertEquals(listOf(2L), repository.opened)
     }
 
@@ -28,12 +28,12 @@ class RevealCredentialUseCaseTest {
     fun `a password that cannot be decrypted is a null and not a crash`() = runTest {
         repository.unreadable += 1
 
-        assertNull(revealCredential(1))
-        assertEquals("swordfish", revealCredential(2)?.password)
+        assertNull(revealPassword(1))
+        assertEquals("swordfish", revealPassword(2))
     }
 
     @Test
     fun `a credential that is gone is a null`() = runTest {
-        assertNull(revealCredential(99))
+        assertNull(revealPassword(99))
     }
 }

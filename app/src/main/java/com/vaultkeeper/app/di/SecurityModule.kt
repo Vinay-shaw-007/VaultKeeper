@@ -12,13 +12,16 @@ import com.vaultkeeper.app.autofill.SignatureBrowserVerifier
 import com.vaultkeeper.app.data.local.VaultDatabase
 import com.vaultkeeper.app.domain.autofill.AppSigners
 import com.vaultkeeper.app.domain.autofill.BrowserVerifier
+import com.vaultkeeper.app.domain.backup.BackupLog
 import com.vaultkeeper.app.domain.export.DocumentStore
 import com.vaultkeeper.app.domain.export.VaultExportCodec
+import com.vaultkeeper.app.domain.password.PasswordStrength
 import com.vaultkeeper.app.security.AndroidBiometricHelper
 import com.vaultkeeper.app.security.AndroidClipboardAccess
 import com.vaultkeeper.app.security.AndroidKeystoreKeyProvider
 import com.vaultkeeper.app.security.AutoLock
 import com.vaultkeeper.app.security.BiometricHelper
+import com.vaultkeeper.app.security.GeneratorSettings
 import com.vaultkeeper.app.security.JobSchedulerWipeBackstop
 import com.vaultkeeper.app.security.KeyProvider
 import com.vaultkeeper.app.security.KeystoreManager
@@ -28,10 +31,13 @@ import com.vaultkeeper.app.security.PinManager
 import com.vaultkeeper.app.security.VaultKeyStore
 import com.vaultkeeper.app.security.RootDetectionManager
 import com.vaultkeeper.app.security.SecureClipboard
+import com.vaultkeeper.app.security.SharedPreferencesBackupLog
+import com.vaultkeeper.app.security.SharedPreferencesGeneratorSettings
 import com.vaultkeeper.app.security.SharedPreferencesLockSettings
 import com.vaultkeeper.app.security.SharedPreferencesVaultKeyStore
 import com.vaultkeeper.app.security.VaultPassphraseProvider
 import com.vaultkeeper.app.security.VaultSession
+import com.vaultkeeper.app.security.ZxcvbnPasswordStrength
 import com.vaultkeeper.app.security.export.AesGcmVaultExportCodec
 import com.vaultkeeper.app.security.export.ContentResolverDocumentStore
 import dagger.Module
@@ -122,6 +128,21 @@ object SecurityModule {
     @Provides
     @Singleton
     fun providePasswordGenerator(): PasswordGenerator = PasswordGenerator()
+
+    @Provides
+    @Singleton
+    fun provideGeneratorSettings(@ApplicationContext context: Context): GeneratorSettings =
+        SharedPreferencesGeneratorSettings(context)
+
+    // Not a singleton. Its word lists take a few megabytes, and one screen uses them.
+    @Provides
+    fun providePasswordStrength(): PasswordStrength = ZxcvbnPasswordStrength()
+
+    // This has to be the only one: the list learns about a backup through its flow.
+    @Provides
+    @Singleton
+    fun provideBackupLog(@ApplicationContext context: Context): BackupLog =
+        SharedPreferencesBackupLog(context)
 
     @Provides
     @Singleton

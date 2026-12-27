@@ -1,6 +1,7 @@
 package com.vaultkeeper.app.domain.usecase
 
 import com.vaultkeeper.app.domain.model.Credential
+import com.vaultkeeper.app.domain.model.CredentialField
 import com.vaultkeeper.app.domain.repository.CredentialRepository
 
 // LEARN: Update is a separate class from Add even though both end in a repository write, because
@@ -15,12 +16,14 @@ class UpdateCredentialUseCase(
     /**
      * @throws IllegalArgumentException if the credential was never persisted, which would
      * otherwise update zero rows and look like a silent success.
+     *
+     * The fields in [keep] stay as they are stored. See [CredentialRepository.update].
      */
-    suspend operator fun invoke(credential: Credential) {
+    suspend operator fun invoke(credential: Credential, keep: Set<CredentialField> = emptySet()) {
         require(credential.id != Credential.NO_ID) { "cannot update an unsaved credential" }
         require(credential.username.isNotBlank()) { "username is required" }
         require(credential.password.isNotBlank()) { "password is required" }
 
-        repository.update(credential.copy(updatedAtEpochMillis = System.currentTimeMillis()))
+        repository.update(credential.copy(updatedAtEpochMillis = System.currentTimeMillis()), keep)
     }
 }

@@ -1,6 +1,6 @@
 package com.vaultkeeper.app.domain.model
 
-// LEARN: Everything there is to know about a credential except its password, as an interface so
+// LEARN: Everything there is to know about a credential except what is sealed, as an interface so
 // that code which must never see one can say so in its signature. Matching, sorting, filtering and
 // the autofill rules all take this type: they accept either class below, and none of them can reach
 // a password even by mistake, because the type they hold does not have one.
@@ -42,4 +42,8 @@ data class CredentialSummary(
     override val group: CredentialGroup? = null,
     override val createdAtEpochMillis: Long = 0L,
     override val updatedAtEpochMillis: Long = 0L,
+    /** Whether there are notes to ask for, so a screen can leave room for them. */
+    val hasNotes: Boolean = false,
+    /** Whether it has one-time codes. */
+    val hasTotp: Boolean = false,
 ) : CredentialInfo

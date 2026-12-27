@@ -3,6 +3,9 @@ package com.vaultkeeper.app.presentation.backup
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.vaultkeeper.app.domain.backup.BackupLog
+import com.vaultkeeper.app.domain.backup.BackupRules
+import com.vaultkeeper.app.domain.repository.CredentialRepository
 import com.vaultkeeper.app.domain.usecase.ExportResult
 import com.vaultkeeper.app.domain.usecase.ExportVaultUseCase
 import com.vaultkeeper.app.domain.usecase.ImportResult
@@ -16,9 +19,12 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -49,6 +55,15 @@ data class BackupUiState(
     val busy: Boolean get() = importing || exportStage == ExportStage.Working
 }
 
+/** How much of the vault is in a file somewhere. */
+data class BackupStatus(
+    val total: Int,
+    /** Added or changed since the last backup. */
+    val unsaved: Int,
+    val lastBackupAt: Long?,
+    val remindersOn: Boolean,
+)
+
 // LEARN: Why export re-authenticates even though the vault is already unlocked.
 //
 // Every other screen behind the lock reveals one password at a time, on purpose, after a tap. This
@@ -72,9 +87,23 @@ data class BackupUiState(
 class VaultBackupViewModel @Inject constructor(
     private val exportVault: ExportVaultUseCase,
     private val importVault: ImportVaultUseCase,
+    private val backupLog: BackupLog,
+    repository: CredentialRepository,
     pinManager: PinManager,
     biometricHelper: BiometricHelper,
 ) : ViewModel() {
+
+    /** Null until the vault has been read. */
+    val status: StateFlow<BackupStatus?> = combine(repository.observeAll(), backupLog.state) { entries, log ->
+        BackupStatus(
+            total = entries.size,
+            unsaved = BackupRules.unsaved(entries, log.lastBackupAt),
+            lastBackupAt = log.lastBackupAt,
+            remindersOn = log.remindersOn,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(CACHE_TIMEOUT_MILLIS), initialValue = null)
+
+    fun onRemindersChange(on: Boolean) = backupLog.update { it.copy(remindersOn = on) }
 
     /** Asks for the PIN or a fingerprint before an export. */
     val gate = UnlockGate(pinManager, biometricHelper, viewModelScope)
@@ -262,7 +291,7 @@ class VaultBackupViewModel @Inject constructor(
     }
 
     private fun ExportResult.toMessage(): BackupMessage = when (this) {
-        is ExportResult.Exported -> if (leftOut.isEmpty()) {
+        is ExportResult.Exported -> if (leftOut.isEmpty() && incomplete.isEmpty()) {
             BackupMessage(
                 "Exported $count ${entries(count)}. Keep this file somewhere safe.",
                 isError = false,
@@ -270,14 +299,21 @@ class VaultBackupViewModel @Inject constructor(
         } else {
             // An error although the file was written, because it is not the backup that was asked
             // for, and a green banner is what people read as "done".
-            val reason = if (leftOut.size == 1) {
-                "1 was left out because its password could not be read"
-            } else {
-                "${leftOut.size} were left out because their passwords could not be read"
-            }
+            val missing = listOfNotNull(
+                leftOut.takeIf { it.isNotEmpty() }?.let {
+                    if (it.size == 1) {
+                        "1 was left out because its password could not be read: ${named(it)}."
+                    } else {
+                        "${it.size} were left out because their passwords could not be read: ${named(it)}."
+                    }
+                },
+                incomplete.takeIf { it.isNotEmpty() }?.let {
+                    "Notes or a one-time code could not be read and are missing from: ${named(it)}."
+                },
+            )
             BackupMessage(
                 "Exported $count ${entries(count)}, but this backup is not complete. " +
-                    "$reason: ${leftOut.joinToString(", ", limit = 10)}.",
+                    missing.joinToString(" "),
                 isError = true,
             )
         }
@@ -300,6 +336,8 @@ class VaultBackupViewModel @Inject constructor(
         is ImportResult.Unreadable -> BackupMessage(reason, isError = true)
     }
 
+    private fun named(entries: List<String>) = entries.joinToString(", ", limit = 10)
+
     private fun entries(count: Int) = if (count == 1) "credential" else "credentials"
 
     /**
@@ -311,6 +349,8 @@ class VaultBackupViewModel @Inject constructor(
         "vaultkeeper-${java.time.LocalDate.now()}$FILE_EXTENSION"
 
     companion object {
+        private const val CACHE_TIMEOUT_MILLIS = 5_000L
+
         /** Not .json or .txt: nothing should offer to preview or index a file full of passwords. */
         const val FILE_EXTENSION: String = ".vkx"
 

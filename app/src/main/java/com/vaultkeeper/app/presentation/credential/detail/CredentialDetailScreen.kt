@@ -7,8 +7,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -32,14 +35,21 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vaultkeeper.app.R
 import com.vaultkeeper.app.domain.autofill.AutofillLink
+import com.vaultkeeper.app.domain.model.CredentialExtras
+import com.vaultkeeper.app.domain.model.CredentialField
 import com.vaultkeeper.app.domain.model.CredentialSummary
+import com.vaultkeeper.app.domain.totp.TotpKey
 import com.vaultkeeper.app.presentation.components.LoadingFields
+import com.vaultkeeper.app.presentation.components.LoadingLine
+import com.vaultkeeper.app.presentation.components.rememberSecondTicker
+import com.vaultkeeper.app.presentation.components.spacedCode
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 
 // LEARN: Read-only by design. Editing lives behind an explicit action rather than in-place fields,
@@ -114,8 +124,11 @@ fun CredentialDetailScreen(
                 links = links,
                 onForgetLink = viewModel::forgetLink,
                 readPassword = viewModel::readPassword,
+                readExtras = viewModel::readExtras,
                 onCopyUsername = viewModel::copyUsername,
                 onCopyPassword = viewModel::copyPassword,
+                onCopyCode = viewModel::copyCode,
+                onCopyNotes = viewModel::copyNotes,
                 modifier = Modifier.padding(innerPadding),
             )
         }
@@ -128,8 +141,11 @@ private fun CredentialDetailContent(
     links: List<AutofillLink>,
     onForgetLink: (AutofillLink) -> Unit,
     readPassword: suspend () -> String?,
+    readExtras: suspend () -> CredentialExtras?,
     onCopyUsername: () -> Unit,
     onCopyPassword: () -> Unit,
+    onCopyCode: (String) -> Unit,
+    onCopyNotes: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var passwordVisible by remember { mutableStateOf(false) }
@@ -140,6 +156,13 @@ private fun CredentialDetailContent(
     LaunchedEffect(passwordVisible, credential.updatedAtEpochMillis) {
         password = if (passwordVisible) readPassword() else null
         if (password == null) passwordVisible = false
+    }
+    // These are read as soon as the page opens, unlike the password. A code is for typing in now and
+    // is worth nothing half a minute later, and notes behind a button are notes nobody reads. Kept
+    // here and not in the ViewModel for the same reason as the password: that one outlives a lock.
+    var extras by remember { mutableStateOf<CredentialExtras?>(null) }
+    LaunchedEffect(credential.updatedAtEpochMillis) {
+        extras = if (credential.hasNotes || credential.hasTotp) readExtras() else null
     }
 
     Column(
@@ -154,13 +177,8 @@ private fun CredentialDetailContent(
         DetailField(label = "Group", value = credential.group?.name ?: EMPTY_FIELD)
         DetailField(label = "Username", value = credential.username)
 
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = "Password",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Row(modifier = Modifier.fillMaxWidth()) {
+        LabelledField("Password") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = password ?: "••••••••••",
                     style = MaterialTheme.typography.bodyLarge,
@@ -188,6 +206,35 @@ private fun CredentialDetailContent(
                             "Show password"
                         },
                     )
+                }
+            }
+        }
+
+        if (credential.hasTotp) {
+            LabelledField("One-time code") {
+                val key = extras?.totp
+                when {
+                    extras == null -> LoadingLine()
+                    key == null -> UnreadableText()
+                    else -> OneTimeCode(key, onCopyCode)
+                }
+            }
+        }
+
+        if (credential.hasNotes) {
+            LabelledField("Notes") {
+                val current = extras
+                when {
+                    current == null -> LoadingLine()
+                    CredentialField.NOTES in current.unreadable -> UnreadableText()
+                    else -> Row {
+                        Text(
+                            text = current.notes,
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.weight(1f).padding(top = 4.dp),
+                        )
+                        CopyButton("Copy notes") { onCopyNotes(current.notes) }
+                    }
                 }
             }
         }
@@ -223,6 +270,81 @@ private fun CredentialDetailContent(
         )
     }
 }
+
+@Composable
+private fun LabelledField(label: String, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        content()
+    }
+}
+
+@Composable
+private fun UnreadableText() {
+    Text(
+        text = "This can't be read. Edit the entry to replace it.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.error,
+    )
+}
+
+/** The code for this moment and how long it has left. */
+@Composable
+private fun OneTimeCode(key: TotpKey, onCopy: (String) -> Unit) {
+    val now by rememberSecondTicker()
+    val code = key.codeAt(now)
+    val left = key.secondsLeftAt(now)
+    // Red when there is hardly time to type it in, so that people wait for the next one.
+    val colour = if (left <= HURRY_SECONDS) {
+        MaterialTheme.colorScheme.error
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = spacedCode(code),
+            style = MaterialTheme.typography.headlineSmall,
+            fontFamily = FontFamily.Monospace,
+            modifier = Modifier
+                .weight(1f)
+                // Digit by digit. As a number it would be read out as so many thousand.
+                .clearAndSetSemantics { contentDescription = code.toList().joinToString(" ") },
+        )
+        CircularProgressIndicator(
+            progress = { left.toFloat() / key.periodSeconds },
+            color = colour,
+            strokeWidth = 3.dp,
+            modifier = Modifier.size(20.dp).clearAndSetSemantics { },
+        )
+        Text(
+            text = "${left}s",
+            style = MaterialTheme.typography.bodyMedium,
+            color = colour,
+            textAlign = TextAlign.End,
+            modifier = Modifier
+                .widthIn(min = 36.dp)
+                .clearAndSetSemantics { contentDescription = "$left seconds left" },
+        )
+        CopyButton("Copy one-time code") { onCopy(code) }
+    }
+}
+
+@Composable
+private fun CopyButton(description: String, onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Icon(
+            painter = painterResource(R.drawable.ic_content_copy),
+            contentDescription = description,
+        )
+    }
+}
+
+private const val HURRY_SECONDS = 5
 
 /** Where autofill suggests this login because it was picked or saved there. */
 @Composable
@@ -297,10 +419,17 @@ private fun CredentialDetailContentPreview() {
                 siteUrl = "https://github.com",
                 username = "vinay@example.com",
                 updatedAtEpochMillis = System.currentTimeMillis() - DateUtils.HOUR_IN_MILLIS,
+                hasNotes = true,
+                hasTotp = true,
             ),
             links = listOf(AutofillLink("com.example.git", "certificate", webHost = "", label = "Git Client")),
             onForgetLink = {},
             readPassword = { "s3cr3t-p4ssw0rd" },
+            readExtras = {
+                CredentialExtras(notes = "Recovery codes:\n1234-5678", totp = TotpKey("JBSWY3DPEHPK3PXP"))
+            },
+            onCopyCode = {},
+            onCopyNotes = {},
             onCopyUsername = {},
             onCopyPassword = {},
         )

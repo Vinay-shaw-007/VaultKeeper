@@ -1,6 +1,8 @@
 package com.vaultkeeper.app.domain.repository
 
 import com.vaultkeeper.app.domain.model.Credential
+import com.vaultkeeper.app.domain.model.CredentialExtras
+import com.vaultkeeper.app.domain.model.CredentialField
 import com.vaultkeeper.app.domain.model.CredentialSummary
 import com.vaultkeeper.app.domain.model.StoredCredential
 import kotlinx.coroutines.flow.Flow
@@ -11,11 +13,12 @@ import kotlinx.coroutines.flow.Flow
 // and replacing the storage engine later edits one class in data/repository without touching
 // a single use-case. Reads return Flow so the UI re-renders when the vault changes underneath it.
 //
-// LEARN: The return types say what each call costs. CredentialSummary has no password and is cheap
-// however many come back. StoredCredential means the Keystore decrypted something, which on a phone
-// with a StrongBox chip takes about 150 ms each, and that it might have failed. Only two reads
-// return it: getById, for the one credential somebody asked for, and getAll, for the export whose
-// whole job is reading everything.
+// LEARN: The return types say what each call costs. CredentialSummary has nothing sealed in it and is
+// cheap however many come back. StoredCredential means the Keystore decrypted something, which on a
+// phone with a StrongBox chip takes about 150 ms for each password, note and one-time code key, and
+// that it might have failed. Only two reads return it: getById, for an entry about to be edited or
+// compared, and getAll, for the export whose whole job is reading everything. Somebody who only wants
+// the password, or only what goes with it, asks for that and waits for no more than that.
 //
 // None of these fail while the vault is locked. They wait for an unlock -- see VaultConnection.
 interface CredentialRepository {
@@ -35,8 +38,14 @@ interface CredentialRepository {
      */
     suspend fun findByUsername(username: String): List<CredentialSummary>
 
-    /** One credential with its password, if that can be decrypted, or null if it is gone. */
+    /** One credential with everything in it that can be decrypted, or null if it is gone. */
     suspend fun getById(id: Long): StoredCredential?
+
+    /** The password of one credential, or null if it is gone or cannot be decrypted. */
+    suspend fun getPassword(id: Long): String?
+
+    /** The notes and the one-time code key of one credential, or null if it is gone. */
+    suspend fun getExtras(id: Long): CredentialExtras?
 
     /**
      * Every credential, decrypted, as a one-shot snapshot.
@@ -64,6 +73,13 @@ interface CredentialRepository {
      */
     suspend fun addAll(credentials: List<Credential>, onSealed: (Int) -> Unit = {}): Int
 
-    suspend fun update(credential: Credential)
+    /**
+     * Writes [credential] over the stored one, except for the fields in [keep].
+     *
+     * Of those only [CredentialField.NOTES] and [CredentialField.ONE_TIME_CODE] mean anything. They
+     * stay exactly as they are stored, unopened, which is the only way to save an entry whose notes
+     * cannot be read without destroying them.
+     */
+    suspend fun update(credential: Credential, keep: Set<CredentialField> = emptySet())
     suspend fun delete(id: Long)
 }

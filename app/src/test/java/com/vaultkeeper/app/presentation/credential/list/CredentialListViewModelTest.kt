@@ -1,12 +1,13 @@
 package com.vaultkeeper.app.presentation.credential.list
 
+import com.vaultkeeper.app.domain.backup.FakeBackupLog
 import com.vaultkeeper.app.domain.model.Credential
 import com.vaultkeeper.app.domain.model.CredentialGroup
 import com.vaultkeeper.app.domain.repository.FakeCredentialRepository
 import com.vaultkeeper.app.domain.repository.FakeGroupRepository
 import com.vaultkeeper.app.domain.usecase.DeleteCredentialUseCase
 import com.vaultkeeper.app.domain.usecase.GetCredentialGroupsUseCase
-import com.vaultkeeper.app.domain.usecase.RevealCredentialUseCase
+import com.vaultkeeper.app.domain.usecase.RevealPasswordUseCase
 import com.vaultkeeper.app.domain.usecase.SearchCredentialsUseCase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -38,6 +39,7 @@ class CredentialListViewModelTest {
 
     private val production = CredentialGroup(id = 1, name = "Production")
     private val development = CredentialGroup(id = 2, name = "Development")
+    private val backupLog = FakeBackupLog()
 
     @Before
     fun setUp() {
@@ -76,7 +78,8 @@ class CredentialListViewModelTest {
         searchCredentials = SearchCredentialsUseCase(repository),
         getCredentialGroups = GetCredentialGroupsUseCase(groupRepository),
         deleteCredential = DeleteCredentialUseCase(repository),
-        revealCredential = RevealCredentialUseCase(repository),
+        revealPassword = RevealPasswordUseCase(repository),
+        backupLog = backupLog,
     )
 
     /**
@@ -123,7 +126,39 @@ class CredentialListViewModelTest {
 
         backgroundScope.launch { viewModel.groups.collect { } }
         runCurrent()
+        assertFalse(viewModel.loaded.value)
+
+        // Nor without the backup reminder, for the same reason.
+        backgroundScope.launch { viewModel.backupReminder.collect { } }
+        runCurrent()
         assertTrue(viewModel.loaded.value)
+    }
+
+    @Test
+    fun `the backup reminder looks at the whole vault and goes away once there is a backup`() =
+        runTest(dispatcher) {
+            val viewModel = collecting(viewModel())
+            backgroundScope.launch { viewModel.backupReminder.collect { } }
+            viewModel.onSearchQueryChange("carol")
+            runCurrent()
+            assertEquals(3, viewModel.backupReminder.value?.unsaved)
+
+            backupLog.update { it.copy(lastBackupAt = System.currentTimeMillis()) }
+            runCurrent()
+            assertNull(viewModel.backupReminder.value)
+        }
+
+    @Test
+    fun `not now puts the backup reminder away`() = runTest(dispatcher) {
+        val viewModel = collecting(viewModel())
+        backgroundScope.launch { viewModel.backupReminder.collect { } }
+        runCurrent()
+
+        viewModel.onReminderDismissed()
+        runCurrent()
+
+        assertNull(viewModel.backupReminder.value)
+        assertTrue(backupLog.state.value.remindersOn)
     }
 
     @Test

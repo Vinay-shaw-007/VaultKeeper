@@ -3,6 +3,8 @@ package com.vaultkeeper.app.data.repository
 import com.vaultkeeper.app.data.local.CredentialSummaryWithGroup
 import com.vaultkeeper.app.data.local.VaultConnection
 import com.vaultkeeper.app.domain.model.Credential
+import com.vaultkeeper.app.domain.model.CredentialExtras
+import com.vaultkeeper.app.domain.model.CredentialField
 import com.vaultkeeper.app.domain.model.CredentialSummary
 import com.vaultkeeper.app.domain.model.StoredCredential
 import com.vaultkeeper.app.domain.repository.CredentialRepository
@@ -48,6 +50,16 @@ class CredentialRepositoryImpl(
         withContext(dispatcher) { row?.toDomain(keystore) }
     }
 
+    override suspend fun getPassword(id: Long): String? = vault.use { tables ->
+        val sealed = tables.credentialDao().getEncryptedPassword(id)
+        withContext(dispatcher) { sealed?.let(keystore::decryptOrNull) }
+    }
+
+    override suspend fun getExtras(id: Long): CredentialExtras? = vault.use { tables ->
+        val row = tables.credentialDao().getById(id)
+        withContext(dispatcher) { row?.credential?.openExtras(keystore) }
+    }
+
     override suspend fun getAll(): List<StoredCredential> = vault.use { tables ->
         val rows = tables.credentialDao().getAll()
         withContext(dispatcher) { rows.map { it.toDomain(keystore) } }
@@ -72,8 +84,11 @@ class CredentialRepositoryImpl(
             tables.credentialDao().insertWithLinks(rows).size
         }
 
-    override suspend fun update(credential: Credential) = vault.use { tables ->
-        val row = withContext(dispatcher) { credential.toEntity(keystore) }
+    override suspend fun update(credential: Credential, keep: Set<CredentialField>) = vault.use { tables ->
+        val stored = if (keep.isEmpty()) null else tables.credentialDao().getById(credential.id)?.credential
+        val row = withContext(dispatcher) {
+            if (stored == null) credential.toEntity(keystore) else credential.toEntity(keystore, stored, keep)
+        }
         tables.credentialDao().update(row)
     }
 

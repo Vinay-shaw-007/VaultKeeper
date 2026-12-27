@@ -1,13 +1,13 @@
 package com.vaultkeeper.app.presentation.onboarding
 
 import androidx.lifecycle.ViewModel
+import com.vaultkeeper.app.domain.password.PasswordRecipe
 import com.vaultkeeper.app.security.PasswordGenerator
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
-import kotlin.math.log2
 
 // LEARN: The only page of onboarding that needs state, and therefore the only reason this
 // ViewModel exists. The generator page runs the *real* PasswordGenerator rather than a canned
@@ -27,31 +27,25 @@ class OnboardingViewModel @Inject constructor(
 
     // Generated eagerly so the page has something to show on its first frame rather than
     // flashing an empty card while an effect runs.
-    private val _samplePassword = MutableStateFlow(passwordGenerator.generate(SAMPLE_LENGTH))
+    private val _samplePassword = MutableStateFlow(passwordGenerator.generate())
 
     /** A live sample from the production generator, replaced on every [reroll]. */
     val samplePassword: StateFlow<String> = _samplePassword.asStateFlow()
 
     fun reroll() {
-        _samplePassword.value = passwordGenerator.generate(SAMPLE_LENGTH)
+        _samplePassword.value = passwordGenerator.generate()
     }
 
     companion object {
 
-        /** Matches what the credential form generates, so the demo is not a flattering variant. */
-        const val SAMPLE_LENGTH: Int = PasswordGenerator.DEFAULT_LENGTH
+        /** What the credential form starts out with, so the demo is not a flattering variant. */
+        const val SAMPLE_LENGTH: Int = PasswordRecipe.DEFAULT_LENGTH
 
         /**
-         * Entropy of a generated password, in bits, derived from the generator's own alphabet
-         * rather than written down as a round number.
-         *
-         * It is a property of the *process* -- length times log2(alphabet size) -- not of the
-         * string that came out, which is why it is a constant and not a function of a password.
-         * Scoring the output instead (the way a strength meter scores a human-chosen password)
-         * would be actively wrong here: it would report a lower number whenever a random draw
-         * happened to look tidy, for a password that is no weaker.
+         * Entropy of a generated password, in bits, worked out by the recipe rather than written
+         * down as a round number. See [PasswordRecipe.entropyBits] for why it is the same for
+         * every password made this way.
          */
-        val SAMPLE_ENTROPY_BITS: Int =
-            (SAMPLE_LENGTH * log2(PasswordGenerator.ALPHABET_SIZE.toDouble())).toInt()
+        val SAMPLE_ENTROPY_BITS: Int = PasswordRecipe().entropyBits
     }
 }

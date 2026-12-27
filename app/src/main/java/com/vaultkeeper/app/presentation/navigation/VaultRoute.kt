@@ -54,6 +54,9 @@ object VaultRoute {
     /** Filling in other apps: switching it on, in Android and in Chrome, and what it offers. */
     const val AUTOFILL: String = "autofill"
 
+    /** Finds passwords used twice or easy to guess. Behind the unlock because it reads them all. */
+    const val CHECK_PASSWORDS: String = "check_passwords"
+
     /** Change the PIN, when to lock, the privacy policy and the licences. */
     const val SETTINGS: String = "settings"
 

@@ -26,6 +26,8 @@ sqlcipher = "4.22.0"
 # Not older than 1.4.0. The stable before it, 1.1.0 from January 2021, throws NoClassDefFoundError
 # for android.security.identity.IdentityCredential below API 30, and minSdk here is 29.
 biometric = "1.4.0"
+# Judges how guessable a password is, from lists it carries with it. Used by one screen.
+zxcvbn = "1.9.0"
 
 # --- Async -------------------------------------------------------------------
 coroutines = "1.11.0"
@@ -72,6 +74,7 @@ androidx-room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = 
 androidx-room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
 sqlcipher-android = { group = "net.zetetic", name = "sqlcipher-android", version.ref = "sqlcipher" }
 androidx-biometric = { group = "androidx.biometric", name = "biometric", version.ref = "biometric" }
+zxcvbn = { group = "com.nulab-inc", name = "zxcvbn", version.ref = "zxcvbn" }
 
 # Async
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }

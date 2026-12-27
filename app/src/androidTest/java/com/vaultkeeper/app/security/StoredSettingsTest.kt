@@ -5,6 +5,9 @@ import android.content.ContextWrapper
 import android.content.SharedPreferences
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.vaultkeeper.app.domain.backup.BackupState
+import com.vaultkeeper.app.domain.password.CharacterKind
+import com.vaultkeeper.app.domain.password.PasswordRecipe
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -38,7 +41,8 @@ class StoredSettingsTest {
     @Before
     @After
     fun deleteFiles() {
-        listOf("test_vault_keys", "test_lock_settings").forEach(target::deleteSharedPreferences)
+        listOf("test_vault_keys", "test_lock_settings", "test_generator_settings", "test_backup_log")
+            .forEach(target::deleteSharedPreferences)
     }
 
     @Test
@@ -57,6 +61,31 @@ class StoredSettingsTest {
             .edit().putString("timeout", "NEVER").commit()
 
         assertEquals(LockTimeout.ONE_MINUTE, SharedPreferencesLockSettings(context).timeout)
+    }
+
+    @Test
+    fun theGeneratorsSettingsAreKeptAndNonsenseIsTheUsualRecipe() {
+        val recipe = PasswordRecipe(length = 24, kinds = setOf(CharacterKind.DIGITS), avoidLookAlikes = true)
+        assertEquals(PasswordRecipe(), SharedPreferencesGeneratorSettings(context).recipe)
+
+        SharedPreferencesGeneratorSettings(context).recipe = recipe
+        assertEquals(recipe, SharedPreferencesGeneratorSettings(context).recipe)
+
+        context.getSharedPreferences("generator_settings", Context.MODE_PRIVATE)
+            .edit().putStringSet("kinds", setOf("EMOJI")).commit()
+        assertEquals(PasswordRecipe(), SharedPreferencesGeneratorSettings(context).recipe)
+    }
+
+    @Test
+    fun whatIsKnownAboutBackupsIsKept() {
+        assertEquals(BackupState(), SharedPreferencesBackupLog(context).state.value)
+        val state = BackupState(lastBackupAt = 5, snoozedUntil = 9, remindersOn = false)
+
+        val log = SharedPreferencesBackupLog(context)
+        log.update { state }
+
+        assertEquals(state, log.state.value)
+        assertEquals(state, SharedPreferencesBackupLog(context).state.value)
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.vaultkeeper.app.domain.usecase
 
+import com.vaultkeeper.app.domain.backup.BackupLog
 import com.vaultkeeper.app.domain.export.DocumentStore
 import com.vaultkeeper.app.domain.export.VaultExportCodec
 import com.vaultkeeper.app.domain.model.StoredCredential
@@ -32,6 +33,7 @@ class ExportVaultUseCase(
     private val groupRepository: GroupRepository,
     private val codec: VaultExportCodec,
     private val documentStore: DocumentStore,
+    private val backupLog: BackupLog,
     private val dispatcher: CoroutineDispatcher,
 ) {
 
@@ -46,6 +48,7 @@ class ExportVaultUseCase(
                 return@withContext SealResult.PassphraseTooShort
             }
 
+            val takenAt = System.currentTimeMillis()
             val stored = repository.getAll()
             // Nothing to protect, so write nothing. An empty file would still look like a valid
             // backup and leave the user believing their vault was saved somewhere.
@@ -55,7 +58,8 @@ class ExportVaultUseCase(
             // say about it, but one bad entry must not cost the user a backup of the other forty.
             // It is left out by name: a backup that is quietly incomplete is found out about on
             // the new phone, when the old one is gone.
-            val credentials = stored.filterIsInstance<StoredCredential.Readable>().map { it.credential }
+            val readable = stored.filterIsInstance<StoredCredential.Readable>()
+            val credentials = readable.map { it.credential }
             val leftOut = stored.filterIsInstance<StoredCredential.Damaged>()
                 .map { it.summary.fullName }
             if (credentials.isEmpty()) return@withContext SealResult.NothingReadable
@@ -69,6 +73,8 @@ class ExportVaultUseCase(
                     bytes = codec.encrypt(credentials, groupNames, passphrase),
                     count = credentials.size,
                     leftOut = leftOut,
+                    incomplete = readable.filter { it.unreadable.isNotEmpty() }.map { it.credential.fullName },
+                    takenAt = takenAt,
                 ),
             )
         }
@@ -88,7 +94,10 @@ class ExportVaultUseCase(
                 sealed.wipe()
             }
 
-            ExportResult.Exported(sealed.count, sealed.leftOut)
+            // From when the vault was read and not from now: a login changed while the file picker
+            // was open is not in the file.
+            backupLog.update { it.copy(lastBackupAt = sealed.takenAt) }
+            ExportResult.Exported(sealed.count, sealed.leftOut, sealed.incomplete)
         }
 
     companion object {
@@ -108,9 +117,16 @@ class ExportVaultUseCase(
 /**
  * An encrypted copy of the vault that has not been written anywhere yet.
  *
- * [leftOut] names the entries that are not in it because their passwords could not be read.
+ * [leftOut] names the entries that are not in it because their passwords could not be read, and
+ * [incomplete] those that are in it without their notes or one-time code, for the same reason.
  */
-class SealedVault(val bytes: ByteArray, val count: Int, val leftOut: List<String>) {
+class SealedVault(
+    val bytes: ByteArray,
+    val count: Int,
+    val leftOut: List<String>,
+    val incomplete: List<String>,
+    val takenAt: Long,
+) {
 
     /**
      * The sealed bytes are not secret without the passphrase, but they are still every password the
@@ -131,6 +147,10 @@ sealed interface SealResult {
 
 /** What writing the sealed vault did. */
 sealed interface ExportResult {
-    data class Exported(val count: Int, val leftOut: List<String>) : ExportResult
+    data class Exported(
+        val count: Int,
+        val leftOut: List<String> = emptyList(),
+        val incomplete: List<String> = emptyList(),
+    ) : ExportResult
     data class WriteFailed(val reason: String) : ExportResult
 }

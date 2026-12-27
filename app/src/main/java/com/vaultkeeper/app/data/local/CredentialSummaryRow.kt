@@ -4,7 +4,7 @@ import androidx.room.ColumnInfo
 import androidx.room.Embedded
 import androidx.room.Relation
 
-// LEARN: A credential row without its password column, and the reason the list opens instantly.
+// LEARN: A credential row without its sealed columns, and the reason the list opens instantly.
 //
 // Every stored password is sealed by a Keystore key, and on a phone with a StrongBox chip one
 // decryption takes about 150 ms, because the key never leaves a deliberately slow piece of
@@ -28,21 +28,28 @@ data class CredentialSummaryRow(
     val createdAt: Long,
     @ColumnInfo(name = "updated_at")
     val updatedAt: Long,
+    @ColumnInfo(name = "has_notes")
+    val hasNotes: Boolean,
+    @ColumnInfo(name = "has_totp")
+    val hasTotp: Boolean,
 ) {
     companion object {
         /**
-         * Everything but `encrypted_password`, qualified by table so it also works in a join.
+         * Everything but the sealed columns, qualified by table so it also works in a join. Of the
+         * two that can be missing it says whether they are there, which needs no decryption.
          *
          * Listed rather than `SELECT *` because Room warns, rightly, about a query that fetches
          * columns its result type then ignores.
          */
         const val COLUMNS: String =
             "credentials.id, credentials.site_name, credentials.site_url, credentials.username, " +
-                "credentials.group_id, credentials.created_at, credentials.updated_at"
+                "credentials.group_id, credentials.created_at, credentials.updated_at, " +
+                "credentials.encrypted_notes IS NOT NULL AS has_notes, " +
+                "credentials.encrypted_totp IS NOT NULL AS has_totp"
     }
 }
 
-/** [CredentialWithGroup] without the password; the same many-to-one relation, for the same reason. */
+/** [CredentialWithGroup] without anything sealed; the same many-to-one relation, for the same reason. */
 data class CredentialSummaryWithGroup(
     @Embedded val credential: CredentialSummaryRow,
     @Relation(parentColumn = "group_id", entityColumn = "id")

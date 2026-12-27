@@ -2,12 +2,13 @@ package com.vaultkeeper.app.presentation.autofill
 
 import com.vaultkeeper.app.domain.autofill.AutofillLink
 import com.vaultkeeper.app.domain.autofill.AutofillTarget
+import com.vaultkeeper.app.domain.autofill.PickedLogin
 import com.vaultkeeper.app.domain.model.Credential
 import com.vaultkeeper.app.domain.model.CredentialGroup
 import com.vaultkeeper.app.domain.repository.FakeAutofillLinkRepository
 import com.vaultkeeper.app.domain.repository.FakeCredentialRepository
 import com.vaultkeeper.app.domain.usecase.FindAutofillCredentialsUseCase
-import com.vaultkeeper.app.domain.usecase.RevealCredentialUseCase
+import com.vaultkeeper.app.domain.usecase.RevealPasswordUseCase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -56,7 +57,7 @@ class AutofillPickerViewModelTest {
         browser: Boolean = false,
     ) = AutofillPickerViewModel(
         FindAutofillCredentialsUseCase(repository, links),
-        RevealCredentialUseCase(repository),
+        RevealPasswordUseCase(repository),
         links,
     ).apply {
         load(
@@ -114,7 +115,7 @@ class AutofillPickerViewModelTest {
         viewModel.onPick(viewModel.state.value.visible.single())
         runCurrent()
 
-        assertEquals("hunter2", viewModel.picked.first().password)
+        assertEquals(PickedLogin("alice", "hunter2"), viewModel.picked.first())
         assertEquals(listOf(1L), repository.opened)
     }
 
@@ -189,7 +190,7 @@ class AutofillPickerViewModelTest {
         repository.unreadable += 1
         val viewModel = viewModel()
         runCurrent()
-        val picked = mutableListOf<Credential>()
+        val picked = mutableListOf<PickedLogin>()
         backgroundScope.launch { viewModel.picked.collect { picked += it } }
 
         viewModel.onPick(viewModel.state.value.visible.single())

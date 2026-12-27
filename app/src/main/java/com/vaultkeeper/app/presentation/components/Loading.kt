@@ -89,6 +89,12 @@ fun LoadingFields(modifier: Modifier = Modifier) {
     }
 }
 
+/** One placeholder line, for a value that is still being decrypted on a page that is already up. */
+@Composable
+fun LoadingLine(modifier: Modifier = Modifier) {
+    Box(modifier = modifier.loading()) { Line(height = 28.dp, width = 0.4f) }
+}
+
 /** One bar, centred in the height of the text line it stands for. */
 @Composable
 private fun Line(height: Dp, width: Float) {

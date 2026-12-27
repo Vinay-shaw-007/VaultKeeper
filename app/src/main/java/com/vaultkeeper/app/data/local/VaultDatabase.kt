@@ -15,18 +15,19 @@ import androidx.room.RoomDatabase
 // again and the number only goes up. (It is not the first schema there ever was. Four existed during
 // development and were folded into one before the release, which is possible exactly once.)
 //
-// Version 2 adds autofill_links. The step is an AutoMigration: Room compares 1.json with 2.json
-// while compiling and writes the SQL itself, so it cannot disagree with either. A step that has to
+// Version 2 adds autofill_links, and version 3 the columns for notes and one-time codes. Each step
+// is an AutoMigration: Room compares one schema file with the next while compiling and writes the
+// SQL itself, so it cannot disagree with either. A step that has to
 // *move* data, such as splitting a column, still needs a Migration written by hand. Either way
-// VaultMigrationTest builds the old database from 1.json's own statements and opens it for real.
+// VaultMigrationTest builds the old database from that file's own statements and opens it for real.
 //
 // There is no fallbackToDestructiveMigration, here or in DatabaseModule. A step that is missing
 // makes the vault fail to open, which can be fixed in the next release. The fallback would empty it.
 @Database(
     entities = [CredentialEntity::class, GroupEntity::class, AutofillLinkEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 abstract class VaultDatabase : RoomDatabase(), VaultTables {
 

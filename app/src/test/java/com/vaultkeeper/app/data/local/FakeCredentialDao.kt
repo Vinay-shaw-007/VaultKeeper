@@ -22,7 +22,17 @@ class FakeCredentialDao : CredentialDao {
     private fun CredentialEntity.joined() = CredentialWithGroup(this, group(), links.filter { it.credentialId == id })
 
     private fun CredentialEntity.summary() = CredentialSummaryWithGroup(
-        CredentialSummaryRow(id, siteName, siteUrl, username, groupId, createdAt, updatedAt),
+        CredentialSummaryRow(
+            id = id,
+            siteName = siteName,
+            siteUrl = siteUrl,
+            username = username,
+            groupId = groupId,
+            createdAt = createdAt,
+            updatedAt = updatedAt,
+            hasNotes = encryptedNotes != null,
+            hasTotp = encryptedTotp != null,
+        ),
         group(),
     )
 
@@ -49,6 +59,9 @@ class FakeCredentialDao : CredentialDao {
 
     override suspend fun getById(id: Long): CredentialWithGroup? =
         rows.value.find { it.id == id }?.joined()
+
+    override suspend fun getEncryptedPassword(id: Long): String? =
+        rows.value.find { it.id == id }?.encryptedPassword
 
     override suspend fun getAll(): List<CredentialWithGroup> =
         rows.value.sortedBy { it.siteName.lowercase() }.map { it.joined() }

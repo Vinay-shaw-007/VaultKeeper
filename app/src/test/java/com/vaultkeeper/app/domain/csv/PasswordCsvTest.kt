@@ -1,6 +1,7 @@
 package com.vaultkeeper.app.domain.csv
 
 import com.vaultkeeper.app.domain.model.Credential
+import com.vaultkeeper.app.domain.totp.TotpKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -35,7 +36,7 @@ class PasswordCsvTest {
             ),
             logins.credentials.map { it.brief() },
         )
-        assertEquals(1, logins.withExtras)
+        assertEquals(listOf("", "remember this"), logins.credentials.map { it.notes })
     }
 
     @Test
@@ -71,7 +72,7 @@ class PasswordCsvTest {
         val logins = read(
             """
             folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp
-            Work,1,login,GitHub,,,0,"https://github.com,https://gist.github.com",alice,hunter2,otpauth://totp/x
+            Work,1,login,GitHub,,,0,"https://github.com,https://gist.github.com",alice,hunter2,otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&digits=8
             ,,note,Wifi,the password is on the fridge,,0,,,,
             """.trimIndent(),
         )
@@ -81,7 +82,8 @@ class PasswordCsvTest {
             logins.credentials.single().brief(),
         )
         assertEquals(1, logins.withoutPassword)
-        assertEquals(1, logins.withExtras)
+        assertEquals(TotpKey("JBSWY3DPEHPK3PXP", digits = 8), logins.credentials.single().totp)
+        assertEquals(0, logins.withoutCodes)
     }
 
     @Test
@@ -170,6 +172,30 @@ class PasswordCsvTest {
 
         assertEquals("alice", login.username)
         assertEquals(" hunter2 ", login.password)
+    }
+
+    @Test
+    fun `a note keeps its lines and a bare key is a key`() {
+        val login = read(
+            "url,username,password,totp,extra\r\nhttps://a.com,x,y,jbsw y3dp ehpk 3pxp,\"one\r\ntwo\r\n\"\r\n",
+        ).credentials.single()
+
+        assertEquals("one\ntwo", login.notes)
+        assertEquals(TotpKey("JBSWY3DPEHPK3PXP"), login.totp)
+    }
+
+    @Test
+    fun `codes this app cannot make are counted and the login still comes in`() {
+        val logins = read(
+            "url,username,password,totp\n" +
+                "https://steam.com,x,y,steam://JBSWY3DPEHPK3PXP\n" +
+                "https://a.com,x,y,otpauth://hotp/x?secret=JBSWY3DPEHPK3PXP&counter=1\n" +
+                "https://b.com,x,y,\n",
+        )
+
+        assertEquals(3, logins.credentials.size)
+        assertEquals(2, logins.withoutCodes)
+        assertTrue(logins.credentials.all { it.totp == null })
     }
 
     @Test

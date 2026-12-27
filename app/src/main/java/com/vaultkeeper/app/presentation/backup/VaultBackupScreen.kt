@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
@@ -27,6 +29,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -40,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
@@ -50,6 +54,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.vaultkeeper.app.R
 import com.vaultkeeper.app.domain.usecase.ExportVaultUseCase
+import com.vaultkeeper.app.presentation.components.LoadingLine
 import com.vaultkeeper.app.presentation.components.PinDots
 import com.vaultkeeper.app.presentation.components.PinPad
 import com.vaultkeeper.app.presentation.components.PinStatusLine
@@ -57,6 +62,10 @@ import com.vaultkeeper.app.presentation.components.SecretField
 import com.vaultkeeper.app.presentation.lock.GateUiState
 import com.vaultkeeper.app.security.PinManager
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 // LEARN: The only way data leaves this app, and the only way it comes back.
 //
@@ -79,6 +88,7 @@ fun VaultBackupScreen(
     viewModel: VaultBackupViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val status by viewModel.status.collectAsStateWithLifecycle()
 
     val exportPassphrase = remember { TextFieldState() }
     val exportConfirmation = remember { TextFieldState() }
@@ -171,6 +181,8 @@ fun VaultBackupScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 ExportCard(
+                    status = status,
+                    onRemindersChange = viewModel::onRemindersChange,
                     passphrase = exportPassphrase,
                     confirmation = exportConfirmation,
                     enabled = !state.busy,
@@ -249,6 +261,8 @@ private fun MessageBanner(
 
 @Composable
 private fun ExportCard(
+    status: BackupStatus?,
+    onRemindersChange: (Boolean) -> Unit,
     passphrase: TextFieldState,
     confirmation: TextFieldState,
     enabled: Boolean,
@@ -261,6 +275,15 @@ private fun ExportCard(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Export vault", style = MaterialTheme.typography.titleMedium)
+            if (status == null) {
+                LoadingLine()
+            } else {
+                Text(
+                    text = statusText(status),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
             Text(
                 text = "Writes every credential to an encrypted file you choose the location " +
                     "for. This is the only way to move your vault to a new phone — the key that " +
@@ -305,8 +328,45 @@ private fun ExportCard(
                     Text("Export vault")
                 }
             }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .toggleable(
+                        value = status?.remindersOn ?: true,
+                        enabled = status != null,
+                        role = Role.Switch,
+                        onValueChange = onRemindersChange,
+                    ),
+            ) {
+                Text(
+                    text = "Remind me when a backup is due",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f).padding(end = 16.dp),
+                )
+                Switch(
+                    checked = status?.remindersOn ?: true,
+                    onCheckedChange = null,
+                    enabled = status != null,
+                )
+            }
         }
     }
+}
+
+private fun statusText(status: BackupStatus): String {
+    val last = status.lastBackupAt
+        ?: return "No backup has been made on this phone yet."
+    val date = Instant.ofEpochMilli(last).atZone(ZoneId.systemDefault())
+        .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG))
+    val since = when (status.unsaved) {
+        0 -> "Nothing has been added or changed since."
+        1 -> "1 login has been added or changed since."
+        else -> "${status.unsaved} logins have been added or changed since."
+    }
+    return "Last backup: $date. $since"
 }
 
 @Composable
@@ -476,6 +536,8 @@ private fun ReauthDialog(
 private fun ExportCardPreview() {
     VaultKeeperTheme {
         ExportCard(
+            status = BackupStatus(total = 24, unsaved = 3, lastBackupAt = 1_790_000_000_000L, remindersOn = true),
+            onRemindersChange = {},
             passphrase = remember { TextFieldState("correct horse battery") },
             confirmation = remember { TextFieldState("correct horse battery") },
             enabled = true,

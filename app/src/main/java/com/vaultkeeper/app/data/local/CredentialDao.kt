@@ -14,9 +14,9 @@ import kotlinx.coroutines.flow.Flow
 //
 // Search filters in SQL rather than in Kotlin because with SQLCipher every row read costs a page
 // decryption -- pushing the WHERE clause into the query keeps that cost proportional to hits.
-// Note what is deliberately *not* searchable: encrypted_password. Its stored form is ciphertext
-// that changes on every write (fresh IV), so LIKE against it could never match anything, and
-// making passwords searchable would defeat the point of encrypting the column.
+// Note what is deliberately *not* searchable: the password, the notes and the one-time code key.
+// Their stored form is ciphertext that changes on every write (fresh IV), so LIKE against it could
+// never match anything, and making them searchable would defeat the point of encrypting them.
 //
 // LEARN: Two read shapes, split by whether the caller needs a password. Anything that returns more
 // than one row for display or comparison returns CredentialSummaryWithGroup, which has no password
@@ -89,6 +89,10 @@ interface CredentialDao {
     @Transaction
     @Query("SELECT * FROM credentials WHERE id = :id")
     suspend fun getById(id: Long): CredentialWithGroup?
+
+    /** The sealed password of one row and nothing else, because that is what most callers want. */
+    @Query("SELECT encrypted_password FROM credentials WHERE id = :id")
+    suspend fun getEncryptedPassword(id: Long): String?
 
     /** The whole table with its sealed passwords, for export. Not a Flow: see the repository. */
     @Transaction

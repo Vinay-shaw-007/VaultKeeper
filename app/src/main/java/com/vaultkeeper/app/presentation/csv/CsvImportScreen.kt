@@ -152,7 +152,7 @@ private fun ReadyPage(found: CsvCheck.Usable, onImport: () -> Unit, onChooseFile
                 "first line names. They will be left out.",
         )
     }
-    if (found.withExtras > 0) Notice(extrasLeftBehind(found.withExtras))
+    if (found.withoutCodes > 0) Notice(codesLeftBehind(found.withoutCodes))
     Button(onClick = onImport, modifier = Modifier.fillMaxWidth()) {
         Text("Import ${logins(found.logins)}")
     }
@@ -177,14 +177,20 @@ private fun FinishedPage(
     val result = state.result
     Title(if (result.added == 0) "Nothing new to add" else "${logins(result.added)} added")
     if (result.alreadyThere > 0) Body("${logins(result.alreadyThere)} already here, so skipped.")
-    if (result.differentPassword > 0) {
+    if (result.completed > 0) {
         Body(
-            "${logins(result.differentPassword)} already here with a different password. Both are " +
-                "kept, so you can check which one still works and delete the other.",
+            "${logins(result.completed)} already here, and now ${if (result.completed == 1) "has" else "have"} " +
+                "the notes or one-time code from the file.",
         )
     }
-    if (state.found.withExtras > 0 && state.file != LeftoverFile.DELETED) {
-        Notice(extrasLeftBehind(state.found.withExtras))
+    if (result.besideAnother > 0) {
+        Body(
+            "${logins(result.besideAnother)} already here with a different password, note or one-time " +
+                "code. Both are kept, so you can check which one is right and delete the other.",
+        )
+    }
+    if (state.found.withoutCodes > 0 && state.file != LeftoverFile.DELETED) {
+        Notice(codesLeftBehind(state.found.withoutCodes))
     }
 
     var confirming by rememberSaveable { mutableStateOf(false) }
@@ -217,9 +223,8 @@ private fun FinishedPage(
             title = { Text("Delete the CSV file?") },
             text = {
                 Text(
-                    if (state.found.withExtras > 0) {
-                        "This can't be undone. The notes and one-time codes in it are not in " +
-                            "VaultKeeper."
+                    if (state.found.leavesSomethingBehind) {
+                        "This can't be undone. What VaultKeeper left out is only in this file."
                     } else {
                         "This can't be undone. The passwords stay in VaultKeeper."
                     },
@@ -264,9 +269,12 @@ private fun logins(count: Int): String = if (count == 1) "1 login" else "$count 
 
 private fun rows(count: Int): String = if (count == 1) "1 row" else "$count rows"
 
-private fun extrasLeftBehind(count: Int): String =
-    "${logins(count)} also ${if (count == 1) "has" else "have"} a note or a one-time code. " +
-        "VaultKeeper can't store those yet, so they stay behind in the file."
+private val CsvCheck.Usable.leavesSomethingBehind: Boolean
+    get() = withoutPassword > 0 || unreadable > 0 || withoutCodes > 0
+
+private fun codesLeftBehind(count: Int): String =
+    "${logins(count)} ${if (count == 1) "has" else "have"} one-time codes of a kind VaultKeeper can't " +
+        "make, such as Steam's. Keep the app you get those codes from."
 
 @Preview(showBackground = true)
 @Composable
@@ -275,7 +283,7 @@ private fun ReadyPreview() {
         CsvImportContent(
             state = CsvImportUiState.Ready(
                 uri = "",
-                found = CsvCheck.Usable(logins = 132, withoutPassword = 3, unreadable = 1, withExtras = 5),
+                found = CsvCheck.Usable(logins = 132, withoutPassword = 3, unreadable = 1, withoutCodes = 5),
             ),
             onChooseFile = {},
             onImport = {},
@@ -292,8 +300,8 @@ private fun FinishedPreview() {
         CsvImportContent(
             state = CsvImportUiState.Finished(
                 uri = "",
-                found = CsvCheck.Usable(logins = 132, withoutPassword = 0, unreadable = 0, withExtras = 5),
-                result = CsvImport.Done(added = 128, alreadyThere = 4, differentPassword = 2),
+                found = CsvCheck.Usable(logins = 132, withoutPassword = 0, unreadable = 0, withoutCodes = 5),
+                result = CsvImport.Done(added = 124, alreadyThere = 4, completed = 4, besideAnother = 2),
             ),
             onChooseFile = {},
             onImport = {},

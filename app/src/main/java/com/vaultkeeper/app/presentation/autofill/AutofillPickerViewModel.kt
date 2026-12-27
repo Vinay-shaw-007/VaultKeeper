@@ -4,11 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vaultkeeper.app.domain.autofill.AutofillLink
 import com.vaultkeeper.app.domain.autofill.AutofillTarget
-import com.vaultkeeper.app.domain.model.Credential
+import com.vaultkeeper.app.domain.autofill.PickedLogin
 import com.vaultkeeper.app.domain.model.CredentialSummary
 import com.vaultkeeper.app.domain.repository.AutofillLinkRepository
 import com.vaultkeeper.app.domain.usecase.FindAutofillCredentialsUseCase
-import com.vaultkeeper.app.domain.usecase.RevealCredentialUseCase
+import com.vaultkeeper.app.domain.usecase.RevealPasswordUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -69,7 +69,7 @@ data class AutofillPickerState(
 @HiltViewModel
 class AutofillPickerViewModel @Inject constructor(
     private val findCredentials: FindAutofillCredentialsUseCase,
-    private val revealCredential: RevealCredentialUseCase,
+    private val revealPassword: RevealPasswordUseCase,
     private val links: AutofillLinkRepository,
 ) : ViewModel() {
 
@@ -78,10 +78,10 @@ class AutofillPickerViewModel @Inject constructor(
 
     // A channel, so that a login picked just as the phone is turned waits for the new activity
     // instead of being handed to the one that is going away.
-    private val _picked = Channel<Credential>(Channel.CONFLATED)
+    private val _picked = Channel<PickedLogin>(Channel.CONFLATED)
 
     /** The login to fill, with its password. At most one. */
-    val picked: Flow<Credential> = _picked.receiveAsFlow()
+    val picked: Flow<PickedLogin> = _picked.receiveAsFlow()
 
     private var started = false
 
@@ -111,12 +111,12 @@ class AutofillPickerViewModel @Inject constructor(
         if (_state.value.opening) return
         _state.update { it.copy(opening = true, unreadable = null) }
         viewModelScope.launch {
-            val revealed = revealCredential(credential.id)
-            if (revealed == null) {
+            val password = revealPassword(credential.id)
+            if (password == null) {
                 _state.update { it.copy(opening = false, unreadable = credential.fullName) }
             } else {
                 remember(credential)
-                _picked.send(revealed)
+                _picked.send(PickedLogin(credential.username, password))
             }
         }
     }

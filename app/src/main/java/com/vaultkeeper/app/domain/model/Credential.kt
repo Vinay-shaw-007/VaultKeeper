@@ -1,6 +1,7 @@
 package com.vaultkeeper.app.domain.model
 
 import com.vaultkeeper.app.domain.autofill.AutofillLink
+import com.vaultkeeper.app.domain.totp.TotpKey
 
 // LEARN: The shared vocabulary every layer agrees on. It deliberately imports nothing from
 // Android or Room, which is what lets use-cases run in plain JVM unit tests with no emulator
@@ -43,6 +44,10 @@ data class Credential(
      * be able to forget them, and changing them goes through AutofillLinkRepository.
      */
     val links: List<AutofillLink> = emptyList(),
+    /** Anything else worth keeping with the login. Often recovery codes, so sealed like the password. */
+    val notes: String = "",
+    /** The key its one-time codes are made from, or null if it has none. */
+    val totp: TotpKey? = null,
 ) : CredentialInfo {
 
     companion object {

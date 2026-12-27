@@ -38,7 +38,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vaultkeeper.app.R
 import com.vaultkeeper.app.domain.autofill.AutofillTarget
-import com.vaultkeeper.app.domain.model.Credential
+import com.vaultkeeper.app.domain.autofill.PickedLogin
 import com.vaultkeeper.app.domain.model.CredentialSummary
 import com.vaultkeeper.app.presentation.components.LoadingCards
 import com.vaultkeeper.app.presentation.components.Notice
@@ -51,7 +51,7 @@ import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 fun AutofillPickerScreen(
     target: AutofillTarget,
     appName: String?,
-    onPicked: (Credential) -> Unit,
+    onPicked: (PickedLogin) -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: AutofillPickerViewModel = hiltViewModel(),

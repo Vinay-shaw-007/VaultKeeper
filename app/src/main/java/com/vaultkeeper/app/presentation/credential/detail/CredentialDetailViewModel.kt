@@ -3,10 +3,11 @@ package com.vaultkeeper.app.presentation.credential.detail
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vaultkeeper.app.domain.autofill.AutofillLink
+import com.vaultkeeper.app.domain.model.CredentialExtras
 import com.vaultkeeper.app.domain.model.CredentialSummary
 import com.vaultkeeper.app.domain.repository.AutofillLinkRepository
 import com.vaultkeeper.app.domain.repository.CredentialRepository
-import com.vaultkeeper.app.domain.usecase.RevealCredentialUseCase
+import com.vaultkeeper.app.domain.usecase.RevealPasswordUseCase
 import com.vaultkeeper.app.security.SecureClipboard
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -34,7 +35,7 @@ import javax.inject.Inject
 @HiltViewModel
 class CredentialDetailViewModel @Inject constructor(
     private val repository: CredentialRepository,
-    private val revealCredential: RevealCredentialUseCase,
+    private val revealPassword: RevealPasswordUseCase,
     private val clipboard: SecureClipboard,
     private val linkRepository: AutofillLinkRepository,
 ) : ViewModel() {
@@ -107,9 +108,22 @@ class CredentialDetailViewModel @Inject constructor(
      */
     suspend fun readPassword(): String? {
         val id = credentialId.value ?: return null
-        return revealCredential(id)?.password.also { password ->
+        return revealPassword(id).also { password ->
             if (password == null) _message.value = "This password could not be read."
         }
+    }
+
+    /** The notes and the one-time code key, for the caller to show and then drop. */
+    suspend fun readExtras(): CredentialExtras? = credentialId.value?.let { repository.getExtras(it) }
+
+    fun copyCode(code: String) {
+        clipboard.copySecret(code)
+        _message.value = "Code copied"
+    }
+
+    fun copyNotes(notes: String) {
+        clipboard.copySecret(notes)
+        _message.value = "Notes copied. Clipboard clears in 30s."
     }
 
     fun consumeMessage() {

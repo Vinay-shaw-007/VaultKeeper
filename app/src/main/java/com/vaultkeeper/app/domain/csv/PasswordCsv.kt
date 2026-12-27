@@ -4,6 +4,7 @@ import com.vaultkeeper.app.domain.autofill.AutofillLink
 import com.vaultkeeper.app.domain.model.Credential
 import com.vaultkeeper.app.domain.model.CredentialGroup
 import com.vaultkeeper.app.domain.model.CredentialMatching
+import com.vaultkeeper.app.domain.totp.TotpKey
 
 /** What an exported password list turned out to hold. */
 sealed interface PasswordCsvContent {
@@ -14,8 +15,8 @@ sealed interface PasswordCsvContent {
         val withoutPassword: Int,
         /** Rows left out because they have more fields than the header names, so which is which is a guess. */
         val unreadable: Int,
-        /** Logins with a note or a one-time code beside them, which there is nowhere to put yet. */
-        val withExtras: Int,
+        /** Logins that come in without their one-time codes, which are of a kind this app can't make. */
+        val withoutCodes: Int,
     ) : PasswordCsvContent
 
     data class NotPasswords(val reason: String) : PasswordCsvContent
@@ -50,7 +51,7 @@ object PasswordCsv {
 
         var withoutPassword = 0
         var unreadable = 0
-        var withExtras = 0
+        var withoutCodes = 0
         val credentials = mutableListOf<Credential>()
         for (row in rows.drop(1)) {
             if (row.drop(header.size).any { it.isNotBlank() }) {
@@ -63,14 +64,14 @@ object PasswordCsv {
                 continue
             }
             credentials += credential
-            if (columns.hasExtras(row)) withExtras++
+            if (credential.totp == null && columns.namesACode(row)) withoutCodes++
         }
         return PasswordCsvContent.Logins(
             // The same row twice says nothing the first did not.
             credentials = credentials.distinct(),
             withoutPassword = withoutPassword,
             unreadable = unreadable,
-            withExtras = withExtras,
+            withoutCodes = withoutCodes,
         )
     }
 
@@ -84,10 +85,8 @@ object PasswordCsv {
         private val email = first("email", "emailaddress")
         private val password = first("password", "loginpassword")
         private val group = first("folder", "grouping", "group", "category")
-        private val extras = listOfNotNull(
-            first("note", "notes", "extra", "comment", "comments"),
-            first("totp", "logintotp", "otpauth", "otpsecret", "otpurl", "otp", "onetimepassword"),
-        )
+        private val notes = first("note", "notes", "extra", "comment", "comments")
+        private val totp = first("totp", "logintotp", "otpauth", "otpsecret", "otpurl", "otp", "onetimepassword")
 
         /** KeePassXC writes a group as a path from the top of the database, whose own name comes first. */
         private val groupStartsAtRoot = header.containsAll(listOf("group", "icon", "lastmodified"))
@@ -99,7 +98,7 @@ object PasswordCsv {
 
         private fun List<String>.at(column: Int?): String = column?.let(::getOrNull).orEmpty()
 
-        fun hasExtras(row: List<String>): Boolean = extras.any { row.at(it).isNotBlank() }
+        fun namesACode(row: List<String>): Boolean = row.at(totp).isNotBlank()
 
         /** The login in [row], or null if it has no password. The password is taken as it stands. */
         fun login(row: List<String>): Credential? {
@@ -120,6 +119,8 @@ object PasswordCsv {
                 password = password,
                 group = groupName(row.at(group))?.let { CredentialGroup(name = it) },
                 links = listOfNotNull(app),
+                notes = row.at(notes).replace("\r\n", "\n").trim(),
+                totp = TotpKey.parse(row.at(totp)),
             )
         }
 
