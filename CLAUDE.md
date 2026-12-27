@@ -32,7 +32,7 @@ feature graphic; `app-release.aab` is **uploaded to `Closed testing – Alpha`**
 with `vinayshaw.personal@gmail.com` as the feedback channel; and **14 changes were
 submitted for review on 2026-09-03**.
 
-**Production access has been applied for** (as of 2026-12-27) and Google's answer is pending. Until the app is in production, `main` does not move; see the branch rule below.
+**Production access is not granted yet** (as of 2026-12-27). The closed test goes on with version `2 (1.1)` for at least fourteen more days before applying again. Google also looks at whether testers use the app and whether their feedback leads to updates. Until the app is in production, `main` does not move; see the branch rule below.
 
 Before that, the step was: recruit the last two testers — 10 of the required 12 had opted in as of 2026-09-05.
 That needs no new release and no second review. The fourteen days complete fourteen days

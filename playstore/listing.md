@@ -32,7 +32,7 @@ This is the line that appears under the icon in search results and it is doing t
 heaviest lifting in the listing. It leads with the permission claim because that is
 the one thing here no cloud competitor can copy.
 
-## Full description — 3,485 characters
+## Full description — 3,906 characters
 
 ```
 VaultKeeper keeps your passwords on your phone and nowhere else.
