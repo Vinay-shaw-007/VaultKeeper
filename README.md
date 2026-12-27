@@ -26,19 +26,26 @@ testers in India. R8 is enabled and verified end to end on hardware, and the
 [privacy policy](https://vinay-shaw-007.github.io/vaultkeeper-privacy/) is
 published. The copy in `privacy/` is ahead of it and describes the next release.
 
-Production access has been applied for. `versionCode 1` is spent, so every future
-build needs `versionCode = 2`, then 3.
+Production access has been applied for. The code on `dev` is version `2 (1.1)`, which
+has not been uploaded. `main` is what is in production.
 
 ## What it does
 
 - Add, view, edit and delete credentials, with live search and four sort orders
 - User-created groups, shown as filter chips and as sectioned, collapsible headers
+- Notes and one-time codes (TOTP) on an entry, each encrypted like the password. The key for the
+  codes is typed or pasted. There is no QR scanner, because that would need the camera permission
 - Duplicate detection on save, with an explanation of *why* two entries matched
-- A password generator (16 characters from a 90-character alphabet — 103 bits)
+- A password generator: 16 characters from a 90-character alphabet (103 bits) unless you choose
+  otherwise, from 4 to 64 characters, with a switch for each kind and one to leave out look-alikes
+- A check for passwords used more than once and passwords that are easy to guess. It runs on the
+  phone, so it can't say whether a password has turned up in a leak
+- A reminder on the list when logins are in no backup. It can be switched off
 - Encrypted export and import, for moving a vault to a new phone
 - Import from another password manager's CSV file: Chrome, Firefox, Bitwarden, LastPass, 1Password,
-  KeePassXC, Dashlane, Proton Pass and Apple Passwords. Logins already in the vault are skipped, what
-  could not be kept is counted, and the unencrypted file can be deleted from the same screen
+  KeePassXC, Dashlane, Proton Pass and Apple Passwords, with their notes and one-time codes. Logins
+  already in the vault are skipped, what could not be kept is counted, and the unencrypted file can be
+  deleted from the same screen
 - App lock: PIN or Class 3 fingerprint, locking itself when the app leaves the screen: at
   once, or after 1, 5 or 15 minutes. The PIN can be changed in Settings. Five wrong PINs start a wait that grows from 30 seconds to an hour, and restarting
   the app or the phone does not shorten it
@@ -65,9 +72,9 @@ The unlock is cryptographic, not cosmetic. There is no "unlocked" boolean the ap
 decides while the decryption key stays usable regardless.
 
 **Storage.** The Room database is opened through SQLCipher, so the file is
-encrypted at rest. On top of that, each password is separately encrypted with
-AES-256-GCM before it is written, so it stays sealed even while the vault is open
-and the rest of the row is readable.
+encrypted at rest. On top of that, each password, note and one-time code key is
+separately encrypted with AES-256-GCM before it is written, so it stays sealed even
+while the vault is open and the rest of the row is readable.
 
 **The passphrase is wrapped, never derived.** An Android Keystore key cannot
 export its own bytes — `getEncoded()` returns null by design. So the 32-byte
@@ -133,6 +140,9 @@ Two traps worth knowing before you hit them:
   remove `com.vinayshaw.vaultkeeper.debug`, never a release install sitting beside
   it — which is the point of the suffix.
 
+Every push to `dev` or `main` is built, tested and linted by GitHub Actions, from
+`.github/workflows/build.yml`. It has no secrets, so its release build is unsigned.
+
 Release builds need signing properties in `~/.gradle/gradle.properties`; without
 them the build still succeeds and simply produces an unsigned APK.
 
@@ -152,11 +162,11 @@ no source at all. That is also why the third permission above is prefixed
 `com.vinayshaw.vaultkeeper` while every class is still `com.vaultkeeper.app`.
 
 ```
-domain/        models, repository interfaces, use-cases, CSV reading, export and autofill
-               contracts
+domain/        models, repository interfaces, use-cases, CSV reading, one-time codes, password
+               rules, export and autofill contracts
 data/          Room entities, DAOs, database and its migrations, repository implementations
 presentation/  navigation, lock, credential list/form/detail, backup, CSV import, groups,
-               settings, autofill, onboarding
+               password check, settings, autofill, onboarding
 security/      Keystore, passphrase wrapping, PIN, biometrics, clipboard, export codec
 autofill/      the autofill service, its unlock and save activities, structure parsing, browser
                and app checks

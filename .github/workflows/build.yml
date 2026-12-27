@@ -1,0 +1,55 @@
+# Builds and tests every push. It exists because a green build on one machine says little about the
+# next one, and because `gradlew build` alone does not compile the instrumented tests.
+#
+# It is given no secrets, on purpose. The release build comes out unsigned, which is enough to prove
+# that R8 still accepts it. Signing stays on the machine that has the key.
+#
+# Actions are pinned to a commit. A tag can be moved to different code later, and this runs that code.
+name: Build
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # 25 runs Gradle and 17 compiles the app. See "Java 17 comes from a toolchain" in CLAUDE.md.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            25
+
+      # Also checks that gradle-wrapper.jar is one that Gradle published.
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Unit tests, lint and every build
+        run: >
+          ./gradlew --continue
+          testDebugUnitTest lintDebug
+          assembleDebug assembleDebugAndroidTest assembleRelease
+
+      - name: Keep the reports of a failed run
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reports
+          path: app/build/reports
+          retention-days: 7

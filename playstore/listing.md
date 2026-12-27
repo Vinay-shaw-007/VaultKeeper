@@ -45,7 +45,7 @@ No account. No sign-up. No sync server. No subscription.
 HOW YOUR VAULT IS PROTECTED
 
 • The database is encrypted on disk with SQLCipher (AES-256)
-• Every password is encrypted a second time with AES-256-GCM, so it stays sealed even while the vault is open
+• Every password, note and one-time code key is encrypted a second time with AES-256-GCM, so it stays sealed even while the vault is open
 • The key lives in the Android Keystore and cannot be copied off your device
 • Unlocking is real decryption, not a screen that could be bypassed — a wrong PIN produces nothing at all
 • Five wrong attempts start a wait that survives force-quitting the app, and it gets longer each time
@@ -57,8 +57,10 @@ HOW YOUR VAULT IS PROTECTED
 
 WHAT YOU CAN DO
 
-• Save site names, addresses, usernames and passwords
-• Generate strong passwords — 16 characters, 103 bits of entropy
+• Save site names, addresses, usernames, passwords and notes
+• Get one-time codes for two-step sign-in, made on your phone
+• Generate strong passwords, with the length and characters a site asks for
+• Find passwords you use twice, and ones that are easy to guess
 • Organise entries into groups you create, with filter chips and collapsible sections
 • Search as you type
 • Sort by name, or by when entries were last changed
@@ -68,6 +70,7 @@ WHAT YOU CAN DO
 • Fill logins in other apps with the built-in autofill service, behind the same lock
 • Save a new login when you sign in somewhere, after checking it yourself
 • Bring in your passwords from Chrome, Firefox, Bitwarden, 1Password and others with a CSV file
+• Get a reminder when logins are not in a backup yet
 
 
 ABOUT AUTOFILL
@@ -90,6 +93,8 @@ Worth knowing before you install:
 
 • Autofill on web pages in Chrome needs one Chrome setting changed first — see above
 • No sync between devices, by design
+• One-time code keys are typed or pasted. There is no QR scanner, because the app does not ask for the camera
+• It cannot tell you whether a password has been leaked. That would need the internet
 • No web or desktop version
 • No password recovery. If you forget your PIN, your fingerprint can set a new one. With neither, the vault cannot be opened. That is what makes it secure.
 
@@ -114,7 +119,8 @@ is a design choice rather than an unfinished feature.
 **This copy describes the next release, not the one that is live.** Release `1 (1.0)`
 has no Settings screen, does not lock itself, cannot save a login from another app or
 import a CSV file, and offers logins in the autofill dropdown instead of inside
-VaultKeeper. Paste this when `versionCode 2` goes out. One
+VaultKeeper. It has no notes, one-time codes, password check or backup reminder either.
+Paste this when `versionCode 2` goes out. One
 line should not wait: the live listing says entries can be sorted by when they were
 created, and no version of the app has done that.
 
