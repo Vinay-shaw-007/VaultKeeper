@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -40,6 +41,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vaultkeeper.app.R
 import com.vaultkeeper.app.domain.model.CredentialGroup
 import com.vaultkeeper.app.presentation.components.LoadingCards
+import com.vaultkeeper.app.presentation.components.StayAtTop
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 
 // LEARN: Where groups are made. Keeping creation here rather than in the credential form is the
@@ -87,7 +89,11 @@ fun GroupListScreen(
         } else if (groups.isEmpty()) {
             EmptyState(modifier = Modifier.padding(innerPadding))
         } else {
+            val listState = rememberLazyListState()
+            val rows = groups // Read here and not inside the list. See StayAtTop.
+            StayAtTop(listState, contents = rows)
             LazyColumn(
+                state = listState,
                 contentPadding = PaddingValues(
                     top = innerPadding.calculateTopPadding() + 8.dp,
                     bottom = innerPadding.calculateBottomPadding() + 88.dp,
@@ -96,7 +102,7 @@ fun GroupListScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(groups, key = { it.id }) { group ->
+                items(rows, key = { it.id }) { group ->
                     GroupRow(
                         group = group,
                         onRename = { viewModel.onRenameRequested(group) },

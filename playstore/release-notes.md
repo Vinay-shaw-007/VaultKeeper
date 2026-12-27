@@ -15,4 +15,5 @@ language. Newlines are kept, so the breaks below are meant.
 • The vault now locks by itself. Choose how soon in Settings
 • Change your PIN in Settings
 • Opens and searches much faster
+• Fixed: Undo now brings a deleted login back
 ```

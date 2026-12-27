@@ -82,6 +82,26 @@ class ImportPasswordCsvUseCaseTest {
     }
 
     @Test
+    fun `a login that names no site is not added again either`() = runTest {
+        val uri = file("name,url,username,password\n,,alice,hunter2")
+
+        importCsv()(uri)
+
+        assertEquals(CsvImport.Done(added = 0, alreadyThere = 1), importCsv()(uri))
+        assertEquals(1, repository.stored.value.size)
+    }
+
+    @Test
+    fun `two passwords that name no site are both kept, and not called the same login`() = runTest {
+        importCsv()(file("name,url,username,password\n,,alice,hunter2"))
+
+        val result = importCsv()(file("name,url,username,password\n,,alice,other"))
+
+        assertEquals(CsvImport.Done(added = 1, besideAnother = 0), result)
+        assertEquals(listOf("hunter2", "other"), repository.stored.value.map { it.password })
+    }
+
+    @Test
     fun `another password for the same login is kept beside it`() = runTest {
         repository.stored.value = listOf(gitHub)
 

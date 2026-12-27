@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
@@ -110,7 +111,14 @@ private fun PickerContent(
         }
 
         val visible = state.visible
+        val listState = rememberLazyListState()
+        // The notice is above the logins, so for somebody who picked one further down it would appear
+        // off screen, and the tap would seem to have done nothing.
+        LaunchedEffect(state.unreadable) {
+            if (state.unreadable != null) listState.animateScrollToItem(0)
+        }
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)

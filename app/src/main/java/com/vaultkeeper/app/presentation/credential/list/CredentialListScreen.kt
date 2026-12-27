@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -35,13 +36,14 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxDefaults
+import androidx.compose.material3.SwipeToDismissBoxState
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,6 +75,7 @@ import com.vaultkeeper.app.domain.backup.BackupReminder
 import com.vaultkeeper.app.domain.model.CredentialGroup
 import com.vaultkeeper.app.domain.model.CredentialSummary
 import com.vaultkeeper.app.presentation.components.LoadingCards
+import com.vaultkeeper.app.presentation.components.StayAtTop
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
@@ -114,6 +117,11 @@ fun CredentialListScreen(
     var searching by remember { mutableStateOf(false) }
     var sortMenuOpen by remember { mutableStateOf(false) }
     var overflowOpen by remember { mutableStateOf(false) }
+
+    // Hoisted for one reason: to start again at the top when somebody asks for a different list. Being
+    // left in the middle of the new one hides what they asked for, such as the latest entry.
+    val listState = rememberLazyListState()
+    val showFromTop: () -> Unit = { listState.requestScrollToItem(0) }
 
     // One row at a time may be revealed, and only for as long as the timer below allows.
     var revealedId by remember { mutableStateOf<Long?>(null) }
@@ -180,7 +188,10 @@ fun CredentialListScreen(
                     if (searching) {
                         SearchField(
                             query = searchQuery,
-                            onQueryChange = viewModel::onSearchQueryChange,
+                            onQueryChange = {
+                                viewModel.onSearchQueryChange(it)
+                                showFromTop()
+                            },
                         )
                     } else {
                         Text("Vault")
@@ -189,7 +200,10 @@ fun CredentialListScreen(
                 actions = {
                     IconButton(
                         onClick = {
-                            if (searching) viewModel.onSearchQueryChange("")
+                            if (searching) {
+                                viewModel.onSearchQueryChange("")
+                                showFromTop()
+                            }
                             searching = !searching
                         },
                     ) {
@@ -216,6 +230,7 @@ fun CredentialListScreen(
                                     text = { Text(order.label) },
                                     onClick = {
                                         viewModel.onSortOrderChange(order)
+                                        showFromTop()
                                         sortMenuOpen = false
                                     },
                                     trailingIcon = {
@@ -230,6 +245,7 @@ fun CredentialListScreen(
                                 text = { Text("Show groups") },
                                 onClick = {
                                     viewModel.onGroupedChange(!options.grouped)
+                                    showFromTop()
                                     sortMenuOpen = false
                                 },
                                 trailingIcon = {
@@ -352,7 +368,10 @@ fun CredentialListScreen(
                 GroupFilterRow(
                     groups = groups,
                     selected = options.filter,
-                    onSelect = viewModel::onGroupFilterChange,
+                    onSelect = {
+                        viewModel.onGroupFilterChange(it)
+                        showFromTop()
+                    },
                 )
             }
 
@@ -364,7 +383,15 @@ fun CredentialListScreen(
                     onImportCsv = onImportCsv,
                 )
             } else {
+                // Not over a search or a filtered list. Somebody looking for one login has a reason
+                // to be here already.
+                val reminder = backupReminder?.takeIf { !searching && options.filter == GroupFilter.All }
+                // Read here and not inside the list. See StayAtTop.
+                val rows = credentials
+                val groupedRows = sections.takeIf { options.grouped }
+                StayAtTop(listState, contents = Pair(groupedRows ?: rows, reminder != null))
                 LazyColumn(
+                    state = listState,
                     contentPadding = PaddingValues(
                         top = 8.dp,
                         bottom = innerPadding.calculateBottomPadding() + 88.dp,
@@ -373,9 +400,7 @@ fun CredentialListScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    // Not over a search or a filtered list. Somebody looking for one login has a
-                    // reason to be here already.
-                    backupReminder?.takeIf { !searching && options.filter == GroupFilter.All }?.let {
+                    reminder?.let {
                         item(key = "backup") {
                             BackupReminderCard(
                                 reminder = it,
@@ -391,7 +416,7 @@ fun CredentialListScreen(
                             now = now,
                             // The badge is redundant under a header that already says the group,
                             // so it appears only in the flat list.
-                            showGroup = !options.grouped,
+                            showGroup = groupedRows == null,
                             revealed = revealedId == credential.id,
                             password = revealed?.takeIf { it.credentialId == credential.id }?.value,
                             onToggleReveal = {
@@ -402,8 +427,8 @@ fun CredentialListScreen(
                         )
                     }
 
-                    if (options.grouped) {
-                        sections.forEach { section ->
+                    if (groupedRows != null) {
+                        groupedRows.forEach { section ->
                             groupSection(
                                 section = section,
                                 expanded = section.key !in collapsedSections,
@@ -412,7 +437,7 @@ fun CredentialListScreen(
                             )
                         }
                     } else {
-                        items(credentials, key = { it.id }) { credential -> row(credential) }
+                        items(rows, key = { it.id }) { credential -> row(credential) }
                     }
                 }
             }
@@ -656,7 +681,7 @@ private fun SearchField(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SwipeableCredentialRow(
+internal fun SwipeableCredentialRow(
     credential: CredentialSummary,
     now: Long,
     showGroup: Boolean,
@@ -666,12 +691,11 @@ private fun SwipeableCredentialRow(
     onOpen: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    // onDismiss rather than the deprecated confirmValueChange veto: material3 1.4.0 removed the
-    // "reject the state change" hook in favour of just being told it happened. That works cleanly
-    // here because the row is keyed by id and the ViewModel filters it out for the undo window, so
-    // the dismissed composable leaves composition immediately -- and an undo brings back a freshly
-    // remembered state rather than a stale half-swiped one.
-    val dismissState = rememberSwipeToDismissBoxState()
+    // Not rememberSwipeToDismissBoxState, which saves its state, and a list with keys gives a row that
+    // comes back what it had saved. After an undo that is "swiped away", so the row reported a second
+    // swipe at once and the entry was deleted after all.
+    val threshold = SwipeToDismissBoxDefaults.positionalThreshold
+    val dismissState = remember { SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, threshold) }
 
     SwipeToDismissBox(
         state = dismissState,

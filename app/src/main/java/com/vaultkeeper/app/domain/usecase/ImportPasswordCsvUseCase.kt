@@ -5,6 +5,7 @@ import com.vaultkeeper.app.domain.csv.PasswordCsvContent
 import com.vaultkeeper.app.domain.export.DocumentStore
 import com.vaultkeeper.app.domain.model.Credential
 import com.vaultkeeper.app.domain.model.CredentialField
+import com.vaultkeeper.app.domain.model.CredentialInfo
 import com.vaultkeeper.app.domain.model.CredentialMatching
 import com.vaultkeeper.app.domain.model.CredentialSummary
 import com.vaultkeeper.app.domain.model.StoredCredential
@@ -109,7 +110,9 @@ class ImportPasswordCsvUseCase(
                 added = arriving.size,
                 alreadyThere = alreadyThere,
                 completed = completed.size,
-                besideAnother = new.count { it.second.isNotEmpty() },
+                besideAnother = new.count { (credential, existing) ->
+                    existing.any { CredentialMatching.isSamePlace(credential, it) }
+                },
             )
         }
 
@@ -141,16 +144,27 @@ class ImportPasswordCsvUseCase(
     /** Deletes the file at [uri]. False if whoever keeps it would not. */
     suspend fun deleteFile(uri: String): Boolean = withContext(dispatcher) { documentStore.delete(uri) }
 
-    /** Each login with the entries in the vault that are for the same account on the same site. */
+    /**
+     * Each login with the entries in the vault that may be the same one: the same account on the same
+     * site, or the same username where neither says what it is for.
+     *
+     * The second kind is no duplicate anywhere else in the app, since saying nothing is not saying the
+     * same. Here the password is compared as well, and without this an entry that has only a
+     * username and a password would be added again by every import of its file.
+     */
     private suspend fun findAlike(
         credentials: List<Credential>,
     ): List<Pair<Credential, List<CredentialSummary>>> {
         val byUsername = repository.getSummaries().groupBy { it.username.trim().lowercase() }
         return credentials.map { credential ->
             credential to byUsername[credential.username.lowercase()].orEmpty()
-                .filter { CredentialMatching.isSamePlace(credential, it) }
+                .filter {
+                    CredentialMatching.isSamePlace(credential, it) || (credential.isForNowhere() && it.isForNowhere())
+                }
         }
     }
+
+    private fun CredentialInfo.isForNowhere(): Boolean = siteName.isBlank() && siteUrl.isNullOrBlank()
 
     private fun read(uri: String): PasswordCsvContent {
         val bytes = try {

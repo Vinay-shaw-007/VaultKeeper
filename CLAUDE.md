@@ -394,6 +394,10 @@ A revealed password lives in the screen's `remember` and is fetched through `Rev
 
 **Undo deletes nothing.** Swiping hides the row for four seconds via `pendingDeletion` and only then calls the use-case, so undo restores a row that was never removed and cannot fail. If the screen dies inside the window the delete is abandoned — the deliberate direction to fail for a vault.
 
+**A row's swipe state must not be saved.** `rememberSwipeToDismissBoxState` saves it, and a list with keys gives it back to a row that returns. So an undone row came back as "swiped away", reported a new swipe, and was deleted a few seconds later. Found on 2026-12-27; undo had been checked by its button appearing, not by the entry still being there afterwards. `SwipeToDeleteTest` holds it now.
+
+**A list at its top stays at its top.** A `LazyColumn` with keys holds on to the row that was first on screen, even at position 0, so a row that arrives above it is off screen. Sorting by "recently updated" hid the most recent entry, and undoing the deletion of the first row looked as if nothing had come back. `StayAtTop` corrects that for the credential and group lists, and a new order, filter or search also starts from the top. Somebody scrolled down keeps their place. A message shown inside a list has the same trap: the autofill picker scrolls up to its "can't be read" notice.
+
 **Clipboard handling is shaped entirely by platform limits**, all in `SecureClipboard`:
 
 - Since Android 10 (this minSdk), **reading** the clipboard needs window focus, and on Android 12+ `getPrimaryClip()` raises a "pasted from your clipboard" toast. So the clip is identified by its `ClipDescription` **label** — metadata only, no toast, and the password is never read back.
@@ -543,7 +547,7 @@ How somebody moves in from another password manager. `domain/csv/` reads the fil
 - **It goes by the names in the header, not by which program wrote the file.** There is no standard for these files. The names were read from the exporters' own source on 2026-12-27, and `PasswordCsvTest` has a sample of each: Chrome, Firefox, Bitwarden, LastPass, 1Password, KeePassXC, Dashlane, Proton Pass, Apple Passwords.
 - **What cannot be kept is counted and said**, before and after, because somebody moving in is about to delete the only other copy. Notes and one-time codes are kept. Codes that are counter-based or Steam's are not, nor are columns this app has no place for.
 - **A login already here without its notes or code gets them from the file.** Notes or a code it already has are never replaced.
-- **An exact copy of a login already here is skipped.** A backup is imported once; a CSV gets imported twice. If the password differs it is added beside the old one, because nothing here knows which is current. Nothing is ever overwritten.
+- **An exact copy of a login already here is skipped.** A backup is imported once; a CSV gets imported twice. If the password differs it is added beside the old one, because nothing here knows which is current. Nothing is ever overwritten. An entry with neither a name nor an address is compared too, by username and password, although the duplicate check ignores such entries; without that each import added it again.
 - **The file is read again for the import, not kept from the preview.** The vault may lock in between, and a hundred readable passwords should not be waiting outside it.
 - **It offers to delete the file and never does so by itself.** The file is unencrypted and may be the only copy of the notes. A provider may refuse, and then the screen says to delete it by hand.
 - Chrome writes an app's login as `android://<certificate hash>@<package>`, which is exactly a remembered place, so it becomes one. See Autofill.
@@ -680,6 +684,9 @@ by flag. An app can read whether it is on, from
 (column `autofill_third_party_state`; Chrome 159 on the test phone answers 0). `ChromeAutofill`
 reads it, and the Autofill screen says which of the four states it is in and opens Chrome's settings.
 Saving from a web page works the same way, and was checked on the same emulator.
+That Chrome tells Android nothing when the password box is touched, so the row only appears at the
+username box. In ordinary apps either box brings it up. Whether current Chrome still does this has not
+been checked.
 
 One dead end is recorded so nobody repeats it:
 
