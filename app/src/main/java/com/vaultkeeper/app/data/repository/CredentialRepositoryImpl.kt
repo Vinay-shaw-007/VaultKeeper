@@ -4,6 +4,7 @@ import com.vaultkeeper.app.data.local.CredentialSummaryWithGroup
 import com.vaultkeeper.app.data.local.VaultConnection
 import com.vaultkeeper.app.domain.model.Credential
 import com.vaultkeeper.app.domain.model.CredentialSummary
+import com.vaultkeeper.app.domain.model.StoredCredential
 import com.vaultkeeper.app.domain.repository.CredentialRepository
 import com.vaultkeeper.app.security.KeystoreManager
 import kotlinx.coroutines.CoroutineDispatcher
@@ -42,12 +43,12 @@ class CredentialRepositoryImpl(
     override suspend fun findByUsername(username: String): List<CredentialSummary> =
         vault.use { it.credentialDao().findByUsername(username).toDomain() }
 
-    override suspend fun getById(id: Long): Credential? = vault.use { tables ->
+    override suspend fun getById(id: Long): StoredCredential? = vault.use { tables ->
         val row = tables.credentialDao().getById(id)
         withContext(dispatcher) { row?.toDomain(keystore) }
     }
 
-    override suspend fun getAll(): List<Credential> = vault.use { tables ->
+    override suspend fun getAll(): List<StoredCredential> = vault.use { tables ->
         val rows = tables.credentialDao().getAll()
         withContext(dispatcher) { rows.map { it.toDomain(keystore) } }
     }

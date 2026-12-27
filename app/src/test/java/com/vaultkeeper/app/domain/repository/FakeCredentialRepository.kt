@@ -2,10 +2,10 @@ package com.vaultkeeper.app.domain.repository
 
 import com.vaultkeeper.app.domain.model.Credential
 import com.vaultkeeper.app.domain.model.CredentialSummary
+import com.vaultkeeper.app.domain.model.StoredCredential
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
-import javax.crypto.AEADBadTagException
 
 /**
  * In-memory [CredentialRepository], shared by every test that needs a vault without a database.
@@ -26,7 +26,7 @@ class FakeCredentialRepository : CredentialRepository {
     /** Every id whose password was decrypted, in order. Lists and searches must not add to it. */
     val opened = mutableListOf<Long>()
 
-    /** Ids whose password will not decrypt, failing the way the Keystore does. */
+    /** Ids whose password will not decrypt. */
     val unreadable = mutableSetOf<Long>()
 
     private var nextId = 1L
@@ -48,13 +48,15 @@ class FakeCredentialRepository : CredentialRepository {
 
     override suspend fun getSummaries(): List<CredentialSummary> = stored.value.map { it.summary() }
 
-    override suspend fun getById(id: Long): Credential? {
+    override suspend fun getById(id: Long): StoredCredential? {
         opened += id
-        if (id in unreadable) throw AEADBadTagException()
-        return stored.value.find { it.id == id }
+        return stored.value.find { it.id == id }?.open()
     }
 
-    override suspend fun getAll(): List<Credential> = stored.value
+    override suspend fun getAll(): List<StoredCredential> = stored.value.map { it.open() }
+
+    private fun Credential.open(): StoredCredential =
+        if (id in unreadable) StoredCredential.Damaged(summary()) else StoredCredential.Readable(this)
 
     override suspend fun findByUsername(username: String): List<CredentialSummary> =
         stored.value.filter { it.username.equals(username, ignoreCase = true) }.map { it.summary() }

@@ -18,6 +18,13 @@ sealed interface CredentialInfo {
     /** What the list shows as the heading: the name if there is one, else the URL. */
     val displayName: String
         get() = siteName.ifBlank { siteUrl.orEmpty().ifBlank { username } }
+
+    /**
+     * [displayName] with the account beside it, for a sentence that has to single out one entry.
+     * Two accounts on one site is normal, and "GitHub" would then name both.
+     */
+    val fullName: String
+        get() = if (username.isBlank() || username == displayName) displayName else "$displayName ($username)"
 }
 
 /**

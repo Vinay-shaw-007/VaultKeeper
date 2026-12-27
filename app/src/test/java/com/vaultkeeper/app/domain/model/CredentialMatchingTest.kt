@@ -139,13 +139,28 @@ class CredentialMatchingTest {
         val existing = credential(id = 2, password = "old", group = group)
         val candidate = credential(password = "new", group = group)
 
-        assertEquals(setOf(CredentialField.PASSWORD), CredentialMatching.changedFields(candidate, existing))
+        assertEquals(
+            setOf(CredentialField.PASSWORD),
+            CredentialMatching.changedFields(candidate, StoredCredential.Readable(existing)),
+        )
     }
 
     @Test
     fun `an identical candidate changes nothing`() {
+        val existing = StoredCredential.Readable(credential(id = 2))
+
+        assertTrue(CredentialMatching.changedFields(credential(), existing).isEmpty())
+    }
+
+    @Test
+    fun `one group read two ways is still one group`() {
+        // The picker counts what is in each group and the credential's own copy does not, so the
+        // two are not equal, and the dialog used to claim that an update would change the group.
+        val existing = credential(id = 2, group = CredentialGroup(id = 1, name = "Work"))
+        val candidate = credential(group = CredentialGroup(id = 1, name = "Work", credentialCount = 4))
+
         assertTrue(
-            CredentialMatching.changedFields(credential(), credential(id = 2)).isEmpty(),
+            CredentialMatching.changedFields(candidate, StoredCredential.Readable(existing)).isEmpty(),
         )
     }
 }

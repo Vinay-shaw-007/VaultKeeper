@@ -6,8 +6,10 @@ import androidx.lifecycle.viewModelScope
 import com.vaultkeeper.app.domain.model.Credential
 import com.vaultkeeper.app.domain.model.CredentialField
 import com.vaultkeeper.app.domain.model.CredentialGroup
+import com.vaultkeeper.app.domain.model.CredentialInfo
 import com.vaultkeeper.app.domain.model.CredentialMatching
 import com.vaultkeeper.app.domain.model.DuplicateMatch
+import com.vaultkeeper.app.domain.model.StoredCredential
 import com.vaultkeeper.app.domain.repository.CredentialRepository
 import com.vaultkeeper.app.domain.usecase.AddCredentialUseCase
 import com.vaultkeeper.app.domain.usecase.FindDuplicateCredentialsUseCase
@@ -51,6 +53,8 @@ data class CredentialFormState(
      * then the fields are blank, and showing them would look like an entry that had lost its data.
      */
     val stored: Boolean = false,
+    /** The entry is here but its password could not be decrypted, so it has to be typed again. */
+    val passwordUnreadable: Boolean = false,
 ) {
     /** The URL is optional; a blank one is valid, a malformed one is not. */
     val canSave: Boolean
@@ -139,10 +143,16 @@ class CredentialFormViewModel @Inject constructor(
 
         viewModelScope.launch {
             _state.update { it.copy(loading = true, editing = true) }
-            val existing = repository.getById(credentialId)
-            if (existing == null) {
+            val stored = repository.getById(credentialId)
+            if (stored == null) {
                 _state.update { it.copy(loading = false, stored = true) }
                 return@launch
+            }
+            // With the password unreadable the field stays empty and Save stays off until there is
+            // a new one, so a damaged entry can be repaired here but not saved with no password.
+            val existing: CredentialInfo = when (stored) {
+                is StoredCredential.Readable -> stored.credential
+                is StoredCredential.Damaged -> stored.summary
             }
             createdAt = existing.createdAtEpochMillis
             // copy() rather than a fresh CredentialFormState: the groups collector may already have
@@ -153,7 +163,8 @@ class CredentialFormViewModel @Inject constructor(
                     siteName = existing.siteName,
                     siteUrl = existing.siteUrl.orEmpty(),
                     username = existing.username,
-                    password = existing.password,
+                    password = (stored as? StoredCredential.Readable)?.credential?.password.orEmpty(),
+                    passwordUnreadable = stored is StoredCredential.Damaged,
                     group = existing.group,
                     urlError = null,
                     loading = false,

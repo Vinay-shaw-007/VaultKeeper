@@ -9,8 +9,8 @@ import com.vaultkeeper.app.domain.usecase.ImportResult
 import com.vaultkeeper.app.domain.usecase.ImportVaultUseCase
 import com.vaultkeeper.app.domain.usecase.SealResult
 import com.vaultkeeper.app.domain.usecase.SealedVault
+import com.vaultkeeper.app.presentation.lock.UnlockGate
 import com.vaultkeeper.app.security.BiometricHelper
-import com.vaultkeeper.app.security.BiometricResult
 import com.vaultkeeper.app.security.PinManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
@@ -44,7 +44,6 @@ data class BackupUiState(
     val exportStage: ExportStage = ExportStage.Idle,
     val importing: Boolean = false,
     val message: BackupMessage? = null,
-    val reauthError: String? = null,
     val selectedImportUri: String? = null,
 ) {
     val busy: Boolean get() = importing || exportStage == ExportStage.Working
@@ -58,8 +57,8 @@ data class BackupUiState(
 // unlocked handset left on a desk for two minutes is enough to walk the whole vault out of the
 // building otherwise. Re-prompting turns that into something that needs the user's finger or their
 // PIN, and it costs no new cryptography: PinManager.verifyPin already *is* a decryption, so a wrong
-// PIN here fails a GCM tag rather than a boolean comparison, and it counts toward the same
-// persisted five-strike lockout as the lock screen.
+// PIN here fails a GCM tag rather than a boolean comparison. It is the same UnlockGate the lock
+// screen uses, so a wrong PIN here and a wrong PIN there count toward one lockout.
 //
 // Import deliberately does not re-authenticate. It only adds rows, reveals nothing, and destroys
 // nothing -- the asymmetry follows the damage, not the ceremony.
@@ -73,9 +72,12 @@ data class BackupUiState(
 class VaultBackupViewModel @Inject constructor(
     private val exportVault: ExportVaultUseCase,
     private val importVault: ImportVaultUseCase,
-    private val pinManager: PinManager,
-    private val biometricHelper: BiometricHelper,
+    pinManager: PinManager,
+    biometricHelper: BiometricHelper,
 ) : ViewModel() {
+
+    /** Asks for the PIN or a fingerprint before an export. */
+    val gate = UnlockGate(pinManager, biometricHelper, viewModelScope)
 
     private val _state = MutableStateFlow(BackupUiState())
     val state: StateFlow<BackupUiState> = _state.asStateFlow()
@@ -85,7 +87,7 @@ class VaultBackupViewModel @Inject constructor(
      *
      * One-shot, so not a StateFlow: that would replay it to the next collector, and rotating the
      * device mid-export would summon a second file picker on top of the first. A Channel rather
-     * than the SharedFlow LockViewModel uses, because sealing a large vault takes several seconds
+     * than the SharedFlow the credential form uses, because sealing a large vault takes several seconds
      * and the user may have left by the time it ends. A SharedFlow drops an event nobody is
      * collecting; a channel keeps this one until the screen is back in front.
      */
@@ -99,9 +101,6 @@ class VaultBackupViewModel @Inject constructor(
      * It is ciphertext, so holding it across a lock gives nothing away.
      */
     private var sealed: SealedVault? = null
-
-    /** Lazy so a JVM test that never re-authenticates never touches BiometricManager. */
-    val biometricAvailability: BiometricResult by lazy { biometricHelper.availability() }
 
     /**
      * Validates the typed passphrase and, if it holds up, opens the re-authentication gate.
@@ -118,68 +117,31 @@ class VaultBackupViewModel @Inject constructor(
         _state.value = _state.value.copy(
             exportStage = ExportStage.AwaitingReauth,
             message = null,
-            reauthError = null,
         )
     }
 
     /** Abandons the export, e.g. the user dismissed the re-auth dialog or the file picker. */
     fun cancelExport() {
         discardSealed()
-        _state.value = _state.value.copy(
-            exportStage = ExportStage.Idle,
-            reauthError = null,
-        )
+        gate.dismissError()
+        _state.value = _state.value.copy(exportStage = ExportStage.Idle)
     }
 
     /**
      * Re-authentication by PIN.
      *
-     * [pin] and [passphrase] are parameters and nothing else, exactly as in LockViewModel -- neither
+     * [pin] and [passphrase] are parameters and nothing else, exactly as in UnlockGate -- neither
      * is ever assigned to a field, so they cannot outlive this call.
      */
     fun submitReauthPin(pin: String, passphrase: String) {
         if (_state.value.exportStage != ExportStage.AwaitingReauth) return
-        viewModelScope.launch {
-            if (pinManager.verifyPin(pin)) {
-                sealExport(passphrase)
-            } else {
-                // Deliberately counts toward the same persisted lockout as the lock screen: this
-                // is a real PIN attempt, and letting it be unlimited here would hand an attacker a
-                // second, unthrottled oracle for the same secret.
-                _state.value = _state.value.copy(reauthError = WRONG_PIN_MESSAGE)
-            }
-        }
+        gate.submitPin(pin) { sealExport(passphrase) }
     }
 
     /** Re-authentication by Class 3 biometric, unwrapping the same passphrase the PIN would. */
     fun reauthWithBiometric(activity: FragmentActivity, passphrase: String) {
         if (_state.value.exportStage != ExportStage.AwaitingReauth) return
-        viewModelScope.launch {
-            val cipher = pinManager.biometricUnlockCipher()
-            when (val result = biometricHelper.authenticate(activity, cipher)) {
-                is BiometricResult.Success -> {
-                    // The cipher is the proof, not the callback. A Success whose cipher will not
-                    // unwrap the passphrase is not an authentication.
-                    val ok = result.cipher?.let(pinManager::completeBiometricUnlock) == true
-                    if (ok) {
-                        sealExport(passphrase)
-                    } else {
-                        _state.value = _state.value.copy(reauthError = BIOMETRIC_FAILED_MESSAGE)
-                    }
-                }
-
-                BiometricResult.NotEnrolled ->
-                    _state.value = _state.value.copy(reauthError = NO_BIOMETRIC_MESSAGE)
-
-                BiometricResult.NotAvailable ->
-                    _state.value = _state.value.copy(reauthError = null)
-
-                // Blank means the user dismissed the prompt on purpose; they are looking at the
-                // PIN pad now and have nothing to learn from an error about it.
-                is BiometricResult.Error ->
-                    _state.value = _state.value.copy(reauthError = result.msg.ifBlank { null })
-            }
-        }
+        gate.useBiometric(activity) { sealExport(passphrase) }
     }
 
     /**
@@ -253,7 +215,9 @@ class VaultBackupViewModel @Inject constructor(
 
     /** Called only once somebody has re-authenticated: encrypts the vault, then asks where to put it. */
     private suspend fun sealExport(passphrase: String) {
-        _state.value = _state.value.copy(exportStage = ExportStage.Working, reauthError = null)
+        // Checking a PIN takes half a second, which is long enough to have pressed Cancel.
+        if (_state.value.exportStage != ExportStage.AwaitingReauth) return
+        _state.value = _state.value.copy(exportStage = ExportStage.Working)
         val characters = passphrase.toCharArray()
         val result = try {
             exportVault.seal(characters)
@@ -269,6 +233,9 @@ class VaultBackupViewModel @Inject constructor(
             }
 
             SealResult.EmptyVault -> failExport("There is nothing to export yet.")
+            SealResult.NothingReadable -> failExport(
+                "None of the passwords in this vault could be read, so there is nothing to export.",
+            )
             SealResult.PassphraseTooShort -> failExport(TOO_SHORT_MESSAGE)
         }
     }
@@ -295,10 +262,25 @@ class VaultBackupViewModel @Inject constructor(
     }
 
     private fun ExportResult.toMessage(): BackupMessage = when (this) {
-        is ExportResult.Exported -> BackupMessage(
-            "Exported $count ${entries(count)}. Keep this file somewhere safe.",
-            isError = false,
-        )
+        is ExportResult.Exported -> if (leftOut.isEmpty()) {
+            BackupMessage(
+                "Exported $count ${entries(count)}. Keep this file somewhere safe.",
+                isError = false,
+            )
+        } else {
+            // An error although the file was written, because it is not the backup that was asked
+            // for, and a green banner is what people read as "done".
+            val reason = if (leftOut.size == 1) {
+                "1 was left out because its password could not be read"
+            } else {
+                "${leftOut.size} were left out because their passwords could not be read"
+            }
+            BackupMessage(
+                "Exported $count ${entries(count)}, but this backup is not complete. " +
+                    "$reason: ${leftOut.joinToString(", ", limit = 10)}.",
+                isError = true,
+            )
+        }
 
         is ExportResult.WriteFailed -> BackupMessage(reason, isError = true)
     }
@@ -339,9 +321,5 @@ class VaultBackupViewModel @Inject constructor(
             "Use at least ${ExportVaultUseCase.MIN_PASSPHRASE_LENGTH} characters."
         const val INTERRUPTED_MESSAGE: String =
             "The export was interrupted, so nothing was written to that file. Export again."
-        const val WRONG_PIN_MESSAGE: String = "Incorrect PIN."
-        const val NO_BIOMETRIC_MESSAGE: String = "No biometric enrolled — use your PIN."
-        const val BIOMETRIC_FAILED_MESSAGE: String =
-            "Biometric unlock unavailable — use your PIN."
     }
 }

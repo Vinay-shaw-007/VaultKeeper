@@ -8,6 +8,7 @@ import com.vaultkeeper.app.domain.repository.FakeCredentialRepository
 import com.vaultkeeper.app.domain.repository.FakeGroupRepository
 import com.vaultkeeper.app.domain.usecase.ExportVaultUseCase
 import com.vaultkeeper.app.domain.usecase.ImportVaultUseCase
+import com.vaultkeeper.app.presentation.lock.GateState
 import com.vaultkeeper.app.security.FakeBiometricHelper
 import com.vaultkeeper.app.security.FakeKeyProvider
 import com.vaultkeeper.app.security.InMemoryVaultKeyStore
@@ -92,6 +93,7 @@ class VaultBackupViewModelTest {
         ),
         store,
         session,
+        elapsedMillis = { dispatcher.scheduler.currentTime },
     )
 
     private val repository = FakeCredentialRepository()
@@ -190,10 +192,48 @@ class VaultBackupViewModelTest {
 
         // Still waiting, and the failure is reported in the dialog rather than as a banner.
         assertEquals(ExportStage.AwaitingReauth, viewModel.state.value.exportStage)
-        assertEquals(VaultBackupViewModel.WRONG_PIN_MESSAGE, viewModel.state.value.reauthError)
-        // The same persisted counter the lock screen uses: this is a real PIN attempt, and letting
-        // it be unthrottled here would hand an attacker a second, unlimited oracle for the PIN.
+        assertEquals(GateState.WrongPin(attemptsLeft = 4), viewModel.gate.ui.value.state)
+        // The same persisted counter the lock screen uses.
         assertEquals(1, pinManager.failedAttempts)
+    }
+
+    @Test
+    fun `wrong PINs before an export are limited like any others`() = runTest(dispatcher) {
+        pinManager.setPin(PIN)
+        val viewModel = viewModel()
+        viewModel.beginExport(STRONG_PASSPHRASE, STRONG_PASSPHRASE)
+
+        repeat(5) {
+            viewModel.submitReauthPin(WRONG_PIN, STRONG_PASSPHRASE)
+            runCurrent()
+        }
+
+        // This prompt used to count wrong PINs and never act on the count, so an unlocked phone was
+        // enough to find out the PIN, and then to take every password away in a file.
+        assertEquals(GateState.LockedOut(remainingSeconds = 30), viewModel.gate.ui.value.state)
+        viewModel.submitReauthPin(PIN, STRONG_PASSPHRASE)
+        runCurrent()
+        assertEquals(ExportStage.AwaitingReauth, viewModel.state.value.exportStage)
+        assertNull(codec.encrypted)
+
+        // Pressing Cancel and starting again is not a way round it.
+        viewModel.cancelExport()
+        viewModel.beginExport(STRONG_PASSPHRASE, STRONG_PASSPHRASE)
+        assertTrue(viewModel.gate.ui.value.state is GateState.LockedOut)
+    }
+
+    @Test
+    fun `cancelling while the PIN is being checked cancels`() = runTest(dispatcher) {
+        pinManager.setPin(PIN)
+        val viewModel = viewModel()
+        viewModel.beginExport(STRONG_PASSPHRASE, STRONG_PASSPHRASE)
+
+        viewModel.submitReauthPin(PIN, STRONG_PASSPHRASE)
+        viewModel.cancelExport()
+        runCurrent()
+
+        assertEquals(ExportStage.Idle, viewModel.state.value.exportStage)
+        assertNull(codec.encrypted)
     }
 
     @Test
@@ -216,11 +256,11 @@ class VaultBackupViewModelTest {
     }
 
     // The biometric branch of the gate is deliberately not exercised here, for the same reason
-    // LockViewModelTest leaves its own alone: BiometricPrompt requires a FragmentActivity, which
+    // UnlockGateTest leaves its own alone: BiometricPrompt requires a FragmentActivity, which
     // cannot be constructed on a JVM -- its static initialiser reaches into the Android framework,
     // and Kotlin's non-null parameter check rejects a stand-in null at the call boundary. The rule
-    // that matters there ("the cipher is the proof, not the callback") is the same line of code as
-    // LockViewModel's, and it is verified on-device rather than pretended at here.
+    // that matters there ("the cipher is the proof, not the callback") is the same line of code the
+    // lock screen runs, and it is verified on-device rather than pretended at here.
 
     @Test
     fun `cancelling re-arms the gate for the next attempt`() = runTest(dispatcher) {
@@ -264,6 +304,43 @@ class VaultBackupViewModelTest {
         assertEquals(ExportStage.Idle, viewModel.state.value.exportStage)
         assertFalse(viewModel.state.value.message!!.isError)
         assertTrue(viewModel.state.value.message!!.text.contains("2 credentials"))
+    }
+
+    @Test
+    fun `one unreadable password is left out by name and the rest are exported`() = runTest(dispatcher) {
+        repository.unreadable += 2
+        pinManager.setPin(PIN)
+        val viewModel = viewModel()
+        viewModel.beginExport(STRONG_PASSPHRASE, STRONG_PASSPHRASE)
+        viewModel.submitReauthPin(PIN, STRONG_PASSPHRASE)
+        runCurrent()
+        viewModel.exportTo(URI)
+        runCurrent()
+
+        assertEquals(listOf("GitHub"), codec.encrypted!!.map { it.siteName })
+        // Written, and still shown as a problem: nobody should put this file away believing that
+        // it is all of their passwords.
+        val message = viewModel.state.value.message!!
+        assertTrue(message.isError)
+        assertEquals(
+            "Exported 1 credential, but this backup is not complete. 1 was left out because its " +
+                "password could not be read: Bank (bob).",
+            message.text,
+        )
+    }
+
+    @Test
+    fun `a vault with nothing readable in it does not produce a file`() = runTest(dispatcher) {
+        repository.unreadable += listOf(1, 2)
+        pinManager.setPin(PIN)
+        val viewModel = viewModel()
+        viewModel.beginExport(STRONG_PASSPHRASE, STRONG_PASSPHRASE)
+        viewModel.submitReauthPin(PIN, STRONG_PASSPHRASE)
+        runCurrent()
+
+        assertEquals(ExportStage.Idle, viewModel.state.value.exportStage)
+        assertTrue(viewModel.state.value.message!!.isError)
+        assertNull(codec.encrypted)
     }
 
     @Test

@@ -52,7 +52,7 @@ sealed interface BiometricResult {
  * The biometric unlock path, behind an app-owned interface.
  *
  * The interface exists for the same reason [KeyProvider]'s does: BiometricManager and
- * BiometricPrompt only work on a device, so a LockViewModel that depended on the concrete class
+ * BiometricPrompt only work on a device, so an UnlockGate that depended on the concrete class
  * could not be unit tested at all. Splitting it lets the failed-attempt lockout -- the part with
  * real logic in it -- run under `gradlew test`.
  */
@@ -71,7 +71,7 @@ interface BiometricHelper {
      * Takes the activity per call rather than holding one: this is a `@Singleton`, and a retained
      * Activity reference in a singleton is a leak of an entire view hierarchy.
      */
-    suspend fun authenticate(activity: FragmentActivity, cipher: Cipher?): BiometricResult
+    suspend fun authenticate(activity: FragmentActivity, cipher: Cipher): BiometricResult
 }
 
 class AndroidBiometricHelper(
@@ -85,7 +85,7 @@ class AndroidBiometricHelper(
             else -> BiometricResult.NotAvailable
         }
 
-    override suspend fun authenticate(activity: FragmentActivity, cipher: Cipher?): BiometricResult =
+    override suspend fun authenticate(activity: FragmentActivity, cipher: Cipher): BiometricResult =
         suspendCancellableCoroutine { continuation ->
             val prompt = BiometricPrompt(
                 activity,
@@ -144,12 +144,8 @@ class AndroidBiometricHelper(
                 .build()
 
             continuation.invokeOnCancellation { prompt.cancelAuthentication() }
-            // With a cipher the Keystore itself gates the unlock; without one the prompt is only
-            // an identity check. The vault always passes a cipher.
-            if (cipher == null) {
-                prompt.authenticate(promptInfo)
-            } else {
-                prompt.authenticate(promptInfo, BiometricPrompt.CryptoObject(cipher))
-            }
+            // The cipher is what makes this an unlock and not an identity check: the Keystore will
+            // not run it until the sensor has reported a match.
+            prompt.authenticate(promptInfo, BiometricPrompt.CryptoObject(cipher))
         }
 }

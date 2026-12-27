@@ -65,7 +65,7 @@ fun VaultKeeperNavHost(
 // and the switch above does the rest.
 //
 // It gets a ViewModel store of its own, cleared each time the vault opens. Otherwise the next lock
-// would find the previous LockViewModel, still holding the state "authenticated".
+// would find the previous LockViewModel, with whatever it last had to say about a PIN.
 @Composable
 private fun LockedGraph(isPinSet: () -> Boolean, modifier: Modifier = Modifier) {
     // Asked once per lock rather than once per launch: a vault created since then has a PIN now.

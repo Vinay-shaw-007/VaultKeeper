@@ -17,7 +17,7 @@ import javax.crypto.Cipher
  */
 class FakeBiometricHelper(
     private val availability: BiometricResult = BiometricResult.NotEnrolled,
-    private val authenticateResult: (Cipher?) -> BiometricResult = { BiometricResult.NotAvailable },
+    private val authenticateResult: (Cipher) -> BiometricResult = { BiometricResult.NotAvailable },
 ) : BiometricHelper {
 
     var authenticateCalls: Int = 0
@@ -27,7 +27,7 @@ class FakeBiometricHelper(
 
     override suspend fun authenticate(
         activity: FragmentActivity,
-        cipher: Cipher?,
+        cipher: Cipher,
     ): BiometricResult {
         authenticateCalls++
         return authenticateResult(cipher)

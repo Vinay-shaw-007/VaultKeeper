@@ -2,6 +2,7 @@ package com.vaultkeeper.app.domain.repository
 
 import com.vaultkeeper.app.domain.model.Credential
 import com.vaultkeeper.app.domain.model.CredentialSummary
+import com.vaultkeeper.app.domain.model.StoredCredential
 import kotlinx.coroutines.flow.Flow
 
 // LEARN: This interface sits in domain rather than data to invert the dependency arrow.
@@ -11,9 +12,10 @@ import kotlinx.coroutines.flow.Flow
 // a single use-case. Reads return Flow so the UI re-renders when the vault changes underneath it.
 //
 // LEARN: The return types say what each call costs. CredentialSummary has no password and is cheap
-// however many come back. Credential means the Keystore decrypted something, which on a phone with
-// a StrongBox chip takes about 150 ms each. Only two reads return it: getById, for the one
-// credential somebody asked for, and getAll, for the export whose whole job is reading everything.
+// however many come back. StoredCredential means the Keystore decrypted something, which on a phone
+// with a StrongBox chip takes about 150 ms each, and that it might have failed. Only two reads
+// return it: getById, for the one credential somebody asked for, and getAll, for the export whose
+// whole job is reading everything.
 //
 // None of these fail while the vault is locked. They wait for an unlock -- see VaultConnection.
 interface CredentialRepository {
@@ -33,8 +35,8 @@ interface CredentialRepository {
      */
     suspend fun findByUsername(username: String): List<CredentialSummary>
 
-    /** One credential with its password decrypted, or null if it is gone. */
-    suspend fun getById(id: Long): Credential?
+    /** One credential with its password, if that can be decrypted, or null if it is gone. */
+    suspend fun getById(id: Long): StoredCredential?
 
     /**
      * Every credential, decrypted, as a one-shot snapshot.
@@ -44,7 +46,7 @@ interface CredentialRepository {
      * one method in the app that materialises the whole vault in the clear, and the only legitimate
      * reason to call it is to immediately re-encrypt under a passphrase the user just chose.
      */
-    suspend fun getAll(): List<Credential>
+    suspend fun getAll(): List<StoredCredential>
 
     suspend fun add(credential: Credential): Long
 

@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,9 +17,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.vaultkeeper.app.security.PinManager
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
@@ -49,8 +54,14 @@ fun PinDots(
     Row(
         modifier = modifier.clearAndSetSemantics {
             // Announce the count, never the digits -- and do not let the individual dots be read
-            // out one by one as the user types.
-            contentDescription = "$enteredCount of $total digits entered"
+            // out one by one. A live region, so that each key press is confirmed without having to
+            // go back to the dots to check it. Not "of six": a PIN can be longer.
+            liveRegion = LiveRegionMode.Polite
+            contentDescription = when (enteredCount) {
+                0 -> "No digits entered"
+                1 -> "1 digit entered"
+                else -> "$enteredCount digits entered"
+            }
         },
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -91,6 +102,7 @@ fun PinPad(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     confirmEnabled: Boolean = true,
+    keyHeight: Dp = 64.dp,
 ) {
     Column(
         modifier = modifier.widthIn(max = 320.dp),
@@ -103,7 +115,7 @@ fun PinPad(
                         label = digit.toString(),
                         enabled = enabled,
                         onClick = { onDigit(digit) },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).height(keyHeight),
                     )
                 }
             }
@@ -114,20 +126,20 @@ fun PinPad(
                 description = "Backspace",
                 enabled = enabled,
                 onClick = onBackspace,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).height(keyHeight),
             )
             PadKey(
                 label = "0",
                 enabled = enabled,
                 onClick = { onDigit('0') },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).height(keyHeight),
             )
             PadKey(
                 label = "✓",
                 description = "Confirm",
                 enabled = enabled && confirmEnabled,
                 onClick = onConfirm,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).height(keyHeight),
             )
         }
     }
@@ -141,21 +153,25 @@ private fun PadKey(
     modifier: Modifier = Modifier,
     description: String? = null,
 ) {
+    // The glyph keys would otherwise be read out as their raw character. The name goes on the button
+    // and the glyph is silenced, rather than clearing the button's own semantics: that also cleared
+    // the fact that it is a button, that it can be pressed, and that it is switched off.
     FilledTonalButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier
-            .height(64.dp)
-            // The glyph keys would otherwise be read out as their raw character.
-            .then(
-                if (description == null) {
-                    Modifier
-                } else {
-                    Modifier.clearAndSetSemantics { contentDescription = description }
-                },
-            ),
+        // The default padding is made for words, and clips a digit at large font sizes.
+        contentPadding = PaddingValues(horizontal = 4.dp),
+        modifier = if (description == null) {
+            modifier
+        } else {
+            modifier.semantics { contentDescription = description }
+        },
     ) {
-        Text(text = label, style = MaterialTheme.typography.headlineSmall)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = if (description == null) Modifier else Modifier.clearAndSetSemantics { },
+        )
     }
 }
 

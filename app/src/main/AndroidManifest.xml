@@ -3,6 +3,54 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!--
+        The browsers autofill believes when they say which website they are showing. Android hides
+        other apps from this one unless they are named here, and an app that cannot be seen cannot
+        have its signature checked. This is not a permission, and it reveals nothing about any app
+        that is not on the list. Keep it the same as TrustedBrowsers.kt; a test compares them.
+    -->
+    <queries>
+        <package android:name="com.android.chrome" />
+        <package android:name="com.chrome.beta" />
+        <package android:name="com.chrome.dev" />
+        <package android:name="com.chrome.canary" />
+        <package android:name="org.chromium.chrome" />
+        <package android:name="app.vanadium.browser" />
+        <package android:name="org.mozilla.firefox" />
+        <package android:name="org.mozilla.firefox_beta" />
+        <package android:name="org.mozilla.fenix" />
+        <package android:name="org.mozilla.focus" />
+        <package android:name="org.mozilla.klar" />
+        <package android:name="com.sec.android.app.sbrowser" />
+        <package android:name="com.sec.android.app.sbrowser.beta" />
+        <package android:name="com.microsoft.emmx" />
+        <package android:name="com.microsoft.emmx.beta" />
+        <package android:name="com.microsoft.emmx.dev" />
+        <package android:name="com.microsoft.emmx.canary" />
+        <package android:name="com.brave.browser" />
+        <package android:name="com.brave.browser_beta" />
+        <package android:name="com.brave.browser_nightly" />
+        <package android:name="com.opera.browser" />
+        <package android:name="com.opera.browser.beta" />
+        <package android:name="com.opera.mini.native" />
+        <package android:name="com.opera.mini.native.beta" />
+        <package android:name="com.vivaldi.browser" />
+        <package android:name="com.vivaldi.browser.snapshot" />
+        <package android:name="com.duckduckgo.mobile.android" />
+        <package android:name="com.heytap.browser" />
+        <package android:name="com.yandex.browser" />
+        <package android:name="com.yandex.browser.beta" />
+        <package android:name="com.naver.whale" />
+        <package android:name="com.aloha.browser" />
+        <package android:name="com.alohamobile.browser" />
+        <package android:name="net.waterfox.android.release" />
+        <package android:name="ai.perplexity.comet" />
+        <package android:name="cz.seznam.sbrowser" />
+        <package android:name="net.quetta.browser" />
+        <package android:name="com.cloudmosa.puffinSecureBrowser" />
+        <package android:name="com.amazon.cloud9" />
+    </queries>
+
+    <!--
         allowBackup="false" is a security requirement here, not a template default.
 
         With backup on, Android uploaded databases/vaultkeeper.db AND shared_prefs/vault_keys.xml

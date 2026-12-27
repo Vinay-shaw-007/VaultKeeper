@@ -37,10 +37,12 @@ spent, so every future build needs `versionCode = 2`, then 3.
 - Duplicate detection on save, with an explanation of *why* two entries matched
 - A password generator (16 characters from a 90-character alphabet — 103 bits)
 - Encrypted export and import, for moving a vault to a new phone
-- App lock: PIN or Class 3 fingerprint, with a persisted five-strike lockout, locking
-  itself after a minute in the background
+- App lock: PIN or Class 3 fingerprint, locking itself after a minute in the background.
+  Five wrong PINs start a wait that grows from 30 seconds to an hour, and restarting
+  the app or the phone does not shorten it
 - A five-page first-run introduction
-- An autofill service that fills logins in other apps, behind the same lock
+- An autofill service that fills logins in other apps, behind the same lock. You pick the
+  login inside VaultKeeper, so the other app only ever learns the one you chose
 
 Two limits on the autofill worth stating plainly. **Chrome does not call
 third-party autofill services for web page forms** — it uses Google Password
@@ -147,7 +149,7 @@ domain/        models, repository interfaces, use-cases, export and autofill con
 data/          Room entity, DAO, database, repository implementation
 presentation/  navigation, lock, credential list/form/detail, backup, groups, onboarding
 security/      Keystore, passphrase wrapping, PIN, biometrics, clipboard, export codec
-autofill/      the autofill service, its unlock activity, structure parsing and matching
+autofill/      the autofill service, its unlock activity, structure parsing, browser checks
 di/            Hilt modules
 ```
 

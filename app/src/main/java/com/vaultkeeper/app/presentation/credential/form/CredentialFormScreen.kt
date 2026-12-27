@@ -3,8 +3,10 @@ package com.vaultkeeper.app.presentation.credential.form
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -95,7 +97,13 @@ fun CredentialFormScreen(
             onPasswordChange = viewModel::onPasswordChange,
             onGeneratePassword = viewModel::onGeneratePassword,
             onSave = viewModel::onSave,
-            modifier = Modifier.padding(innerPadding),
+            // imePadding shortens the scrolling area to what is above the keyboard. Without it the
+            // form believed it still had the whole screen, so Save sat behind the keyboard and
+            // could not be scrolled to.
+            modifier = Modifier
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding)
+                .imePadding(),
         )
 
         state.duplicatePrompt?.let { prompt ->
@@ -124,6 +132,7 @@ private fun CredentialFormContent(
     // Local, and deliberately not rememberSaveable: saved instance state is persisted by the
     // framework, and "the password is currently visible" is not worth writing to disk.
     var passwordVisible by remember { mutableStateOf(false) }
+    val needsPassword = state.passwordUnreadable && state.password.isEmpty()
 
     Column(
         modifier = modifier
@@ -175,7 +184,16 @@ private fun CredentialFormContent(
             value = state.password,
             onValueChange = onPasswordChange,
             label = { Text("Password") },
-            supportingText = { Text("Required") },
+            isError = needsPassword,
+            supportingText = {
+                Text(
+                    if (needsPassword) {
+                        "The stored password can't be read. Type it again to replace it."
+                    } else {
+                        "Required"
+                    },
+                )
+            },
             singleLine = true,
             visualTransformation = if (passwordVisible) {
                 VisualTransformation.None
@@ -319,7 +337,7 @@ private fun DuplicateCredentialDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        text = existing.group?.let { "Group: $it" } ?: "No group",
+                        text = existing.group?.let { "Group: ${it.name}" } ?: "No group",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

@@ -26,11 +26,15 @@ class AutofillMatchingTest {
         password = "secret",
     )
 
+    /** Every app that names a site here is taken to be a real browser; AutofillTargetTest is about the rest. */
+    private fun target(packageName: String, site: String? = null) =
+        AutofillTarget.identify(packageName, site, browsers = { true })
+
     // ---- A reported web domain is the only signal that counts -------------------------------
 
     @Test
     fun `a browser reporting the site matches on that site, not on the browser`() {
-        val chromeOnGitHub = AutofillTarget("com.android.chrome", webDomain = "github.com")
+        val chromeOnGitHub = target("com.android.chrome", "github.com")
 
         assertTrue(AutofillMatching.matches(credential(), chromeOnGitHub))
     }
@@ -40,7 +44,7 @@ class AutofillMatchingTest {
         // The trap this rule exists for: without it, an entry saved under "Chrome" would be
         // offered on every site the user ever visits, because the package always says chrome.
         val savedForChrome = credential(siteName = "Chrome", siteUrl = "https://chrome.google.com")
-        val chromeOnGitHub = AutofillTarget("com.android.chrome", webDomain = "github.com")
+        val chromeOnGitHub = target("com.android.chrome", "github.com")
 
         assertFalse(AutofillMatching.matches(savedForChrome, chromeOnGitHub))
     }
@@ -50,7 +54,7 @@ class AutofillMatchingTest {
         // Not a restatement of CredentialMatchingTest: the point is that autofill inherits it, so
         // the two features cannot disagree about what counts as the same site.
         val saved = credential(siteUrl = "https://www.github.com/login?next=%2F")
-        val target = AutofillTarget("com.android.chrome", webDomain = "github.com")
+        val target = target("com.android.chrome", "github.com")
 
         assertTrue(AutofillMatching.matches(saved, target))
     }
@@ -59,7 +63,7 @@ class AutofillMatchingTest {
     fun `subdomains stay distinct`() {
         // The restraint that keeps autofill from undoing what grouping is for.
         val prod = credential(siteName = "App", siteUrl = "https://prod.example.com")
-        val onDev = AutofillTarget("com.android.chrome", webDomain = "dev.example.com")
+        val onDev = target("com.android.chrome", "dev.example.com")
 
         assertFalse(AutofillMatching.matches(prod, onDev))
     }
@@ -68,7 +72,7 @@ class AutofillMatchingTest {
 
     @Test
     fun `an app matches a credential whose URL is its reversed package`() {
-        val gitHubApp = AutofillTarget("com.github.android", webDomain = null)
+        val gitHubApp = target("com.github.android")
 
         assertTrue(AutofillMatching.matches(credential(), gitHubApp))
     }
@@ -77,14 +81,14 @@ class AutofillMatchingTest {
     fun `an app matches a credential saved with no URL by its site name`() {
         // The common case in a real vault: people type a name and skip the URL.
         val noUrl = credential(siteName = "GitHub", siteUrl = null)
-        val gitHubApp = AutofillTarget("com.github.android", webDomain = null)
+        val gitHubApp = target("com.github.android")
 
         assertTrue(AutofillMatching.matches(noUrl, gitHubApp))
     }
 
     @Test
     fun `the site name match ignores case but not spelling`() {
-        val target = AutofillTarget("com.github.android", webDomain = null)
+        val target = target("com.github.android")
 
         assertTrue(AutofillMatching.matches(credential("github", null), target))
         assertTrue(AutofillMatching.matches(credential("GITHUB", null), target))
@@ -93,7 +97,7 @@ class AutofillMatchingTest {
 
     @Test
     fun `a package with too few labels yields no host but still a brand`() {
-        val odd = AutofillTarget("chrome", webDomain = null)
+        val odd = target("chrome")
 
         assertFalse(AutofillMatching.matches(credential(), odd))
         assertTrue(AutofillMatching.matches(credential("Chrome", null), odd))
@@ -106,7 +110,7 @@ class AutofillMatchingTest {
         // The matcher itself never softens: an unknown caller gets an empty list. The service
         // layer turns that emptiness into a labelled "we do not recognise this app" list, which
         // is a decision made where there is a header to warn on -- not here.
-        val stranger = AutofillTarget("com.unknown.app", webDomain = null)
+        val stranger = target("com.unknown.app")
 
         assertFalse(AutofillMatching.matches(credential(), stranger))
         assertEquals(emptyList<Credential>(), AutofillMatching.filter(listOf(credential()), stranger))
@@ -115,7 +119,7 @@ class AutofillMatchingTest {
     @Test
     fun `blank never matches blank`() {
         val anonymous = credential(siteName = "", siteUrl = null)
-        val target = AutofillTarget("com.github.android", webDomain = null)
+        val target = target("com.github.android")
 
         assertFalse(AutofillMatching.matches(anonymous, target))
     }
@@ -124,7 +128,7 @@ class AutofillMatchingTest {
     fun `an empty web domain falls back to the package rather than matching everything`() {
         // Browsers do send an empty string here for a page that has no domain, such as a local
         // file, and treating "" as a wildcard host would offer the whole vault to it.
-        val emptyDomain = AutofillTarget("com.github.android", webDomain = "")
+        val emptyDomain = target("com.github.android", "")
 
         assertTrue(AutofillMatching.matches(credential(), emptyDomain))
         assertFalse(AutofillMatching.matches(credential("Gmail", "https://mail.google.com"), emptyDomain))
@@ -135,7 +139,7 @@ class AutofillMatchingTest {
         val gitHub = credential(siteName = "GitHub", siteUrl = "https://github.com").copy(id = 1)
         val gmail = credential(siteName = "Gmail", siteUrl = "https://mail.google.com").copy(id = 2)
         val gitHubWork = credential(siteName = "GitHub", siteUrl = "https://github.com").copy(id = 3)
-        val target = AutofillTarget("com.android.chrome", webDomain = "github.com")
+        val target = target("com.android.chrome", "github.com")
 
         assertEquals(
             listOf(1L, 3L),

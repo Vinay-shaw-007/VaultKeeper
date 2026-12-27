@@ -6,8 +6,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -31,6 +33,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,7 +55,8 @@ import com.vaultkeeper.app.R
 import com.vaultkeeper.app.domain.usecase.ExportVaultUseCase
 import com.vaultkeeper.app.presentation.components.PinDots
 import com.vaultkeeper.app.presentation.components.PinPad
-import com.vaultkeeper.app.security.BiometricResult
+import com.vaultkeeper.app.presentation.components.PinStatusLine
+import com.vaultkeeper.app.presentation.lock.GateUiState
 import com.vaultkeeper.app.security.PinManager
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 
@@ -82,8 +86,7 @@ fun VaultBackupScreen(
     var importPassphrase by remember { mutableStateOf("") }
 
     val activity = LocalActivity.current as? FragmentActivity
-    val biometricReady =
-        activity != null && viewModel.biometricAvailability is BiometricResult.Success
+    val biometricReady = activity != null && viewModel.gate.biometricReady
 
     val createDocument = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument(VaultBackupViewModel.MIME_TYPE),
@@ -114,9 +117,11 @@ fun VaultBackupScreen(
     }
 
     if (state.exportStage == ExportStage.AwaitingReauth) {
+        val gate by viewModel.gate.ui.collectAsStateWithLifecycle()
         ReauthDialog(
-            errorText = state.reauthError,
+            gate = gate,
             biometricReady = biometricReady,
+            onDigit = viewModel.gate::dismissError,
             onSubmitPin = { pin -> viewModel.submitReauthPin(pin, exportPassphrase) },
             onUseBiometric = {
                 activity?.let { viewModel.reauthWithBiometric(it, exportPassphrase) }
@@ -145,6 +150,8 @@ fun VaultBackupScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .consumeWindowInsets(innerPadding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -411,13 +418,15 @@ private fun PassphraseField(
  */
 @Composable
 private fun ReauthDialog(
-    errorText: String?,
+    gate: GateUiState,
     biometricReady: Boolean,
+    onDigit: () -> Unit,
     onSubmitPin: (String) -> Unit,
     onUseBiometric: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     var pin by remember { mutableStateOf("") }
+    var submittedLength by remember { mutableIntStateOf(0) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -425,26 +434,29 @@ private fun ReauthDialog(
         text = {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                // On its side a phone has no room for this many rows, and a dialog does not scroll
+                // by itself: the last row of keys was out of reach.
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             ) {
                 Text(
                     text = "An export contains every password in your vault.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                PinDots(enteredCount = pin.length)
-                if (errorText != null) {
-                    Text(
-                        text = errorText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
+                PinDots(enteredCount = if (gate.checking) submittedLength else pin.length)
+                PinStatusLine(gate.status)
                 PinPad(
-                    onDigit = { digit -> if (pin.length < MAX_PIN_LENGTH) pin += digit },
+                    enabled = gate.keysEnabled,
+                    onDigit = { digit ->
+                        if (pin.length < MAX_PIN_LENGTH) {
+                            onDigit()
+                            pin += digit
+                        }
+                    },
                     onBackspace = { pin = pin.dropLast(1) },
                     onConfirm = {
+                        submittedLength = pin.length
                         onSubmitPin(pin)
                         pin = ""
                     },
@@ -452,7 +464,9 @@ private fun ReauthDialog(
                 )
                 if (biometricReady) {
                     HorizontalDivider()
-                    TextButton(onClick = onUseBiometric) { Text("Use biometric") }
+                    TextButton(onClick = onUseBiometric, enabled = !gate.checking) {
+                        Text("Use biometric")
+                    }
                 }
             }
         },

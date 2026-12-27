@@ -4,20 +4,12 @@ import android.os.CancellationSignal
 import android.service.autofill.AutofillService
 import android.service.autofill.FillCallback
 import android.service.autofill.FillRequest
-import android.service.autofill.FillResponse
 import android.service.autofill.SaveCallback
 import android.service.autofill.SaveRequest
-import com.vaultkeeper.app.domain.model.Credential
-import com.vaultkeeper.app.domain.usecase.FindAutofillCredentialsUseCase
 import com.vaultkeeper.app.security.AutoLock
 import com.vaultkeeper.app.security.PinManager
 import com.vaultkeeper.app.security.VaultSession
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 // LEARN: The app's third entry point, after MainActivity and VaultKeeperApplication, and the first
@@ -28,22 +20,17 @@ import javax.inject.Inject
 // into the vault, and -- worse -- into whatever a screenshotting attacker could get the form to
 // show. There is no legitimate case for it, so it is refused before anything else happens.
 //
-// **A locked vault is answered with an authentication challenge, not with silence.** Returning no
-// datasets would be easier and is wrong twice over: it tells the user the app has nothing saved
-// for this site when it may have plenty, and it makes the feature look broken exactly when it is
-// working. So the response carries an IntentSender instead, and the system shows a single "Unlock
-// VaultKeeper" row; the datasets are built on the other side of a real unlock, by
-// AutofillUnlockActivity. Nothing about the vault crosses into the response until then, which is
-// the property that matters: autofill is not a second door into the vault, it is the same door.
+// **It answers every other form with the same single row**, whether or not anything is saved for that
+// app and whether the vault is open or locked. Which logins there are is decided and shown inside
+// VaultKeeper, after the row is tapped, by AutofillUnlockActivity. So this class never reads the
+// vault, and there is nothing in its answer for the asking app to learn from. See
+// AutofillResponseBuilder for what used to be in it.
 //
-// **Nothing is filled without a tap.** Every dataset is a row the user chooses. That is not a UX
+// **Nothing is filled without a tap.** Every login is a row the user chooses. That is not a UX
 // preference, it is the mitigation standing in for the app-to-domain verification this app cannot
 // perform -- see AutofillMatching for why having no INTERNET permission rules that out.
 @AndroidEntryPoint
 class VaultAutofillService : AutofillService() {
-
-    @Inject
-    lateinit var findAutofillCredentials: FindAutofillCredentialsUseCase
 
     @Inject
     lateinit var session: VaultSession
@@ -55,16 +42,6 @@ class VaultAutofillService : AutofillService() {
     lateinit var autoLock: AutoLock
 
     private val parser = AutofillStructureParser()
-
-    // A scope of the service's own, because a fill request outlives no lifecycle this class has:
-    // the framework hands over a callback and expects it later. SupervisorJob so one failed request
-    // cannot take the scope down with it and silently kill every request after it.
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-
-    override fun onDestroy() {
-        super.onDestroy()
-        scope.cancel()
-    }
 
     override fun onFillRequest(
         request: FillRequest,
@@ -80,56 +57,17 @@ class VaultAutofillService : AutofillService() {
         // No fields worth filling, or a request this app must not answer. onSuccess(null) is the
         // documented way to say "nothing from me" -- onFailure would put an error in the user's
         // face for the entirely normal case of a form with no login on it.
-        // isPinSet is also checked, and not only as an optimisation: with no vault there is nothing
-        // to unlock, so the challenge below would send the user to a lock screen for a vault that
-        // does not exist. A fresh install that has never been opened stays silent.
-        if (form == null || form.target.packageName == packageName || !pinManager.isPinSet()) {
+        // isPinSet is also checked: with no vault there is nothing to unlock, so the row would send the
+        // user to a lock screen for a vault that does not exist. A fresh install that has never been
+        // opened stays silent.
+        if (form == null || form.packageName == packageName || !pinManager.isPinSet()) {
             callback.onSuccess(null)
             return
         }
 
-        if (!session.isUnlocked) {
-            callback.onSuccess(unlockChallenge(form))
-            return
-        }
-
-        val job = scope.launch {
-            callback.onSuccess(respond(form))
-        }
-        // The framework cancels when the user dismisses the form or types on. Without this the
-        // vault would keep being read for a request whose answer nobody will see.
-        cancellationSignal.setOnCancelListener { job.cancel() }
+        val label = if (session.isUnlocked) "Choose a login" else "Unlock vault"
+        callback.onSuccess(AutofillResponseBuilder.offer(this, form, label))
     }
-
-    /**
-     * Matched credentials, or the whole vault clearly labelled as unmatched.
-     *
-     * The fallback is the difference between autofill working everywhere and working only where a
-     * package name happens to reveal its brand. See FindAutofillCredentialsUseCase.all for the
-     * apps that miss; AutofillResponseBuilder attaches the header that keeps this honest.
-     */
-    private suspend fun respond(form: ParsedForm): FillResponse? = runCatching {
-        val matched = findAutofillCredentials(form.target)
-        if (matched.isNotEmpty()) {
-            AutofillResponseBuilder.datasets(this, form, matched)
-        } else {
-            AutofillResponseBuilder.datasets(this, form, findAutofillCredentials.all(), unmatched = true)
-        }
-    }.getOrNull()
-
-    /** A response holding no vault data at all: one row that launches the unlock screen. */
-    private fun unlockChallenge(form: ParsedForm): FillResponse =
-        FillResponse.Builder()
-            .also {
-                AutofillPresentations.requireUnlock(
-                    context = this,
-                    builder = it,
-                    ids = form.autofillIds(),
-                    sender = AutofillUnlockActivity.sender(this, form, Credential.NO_ID),
-                    label = "Unlock vault",
-                )
-            }
-            .build()
 
     /**
      * onSaveRequest is required by the base class and deliberately declines every request.

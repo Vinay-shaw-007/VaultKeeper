@@ -1,29 +1,15 @@
 package com.vaultkeeper.app.presentation.lock
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.vaultkeeper.app.presentation.components.PinDots
-import com.vaultkeeper.app.presentation.components.PinPad
+import com.vaultkeeper.app.presentation.components.PinStatus
 import com.vaultkeeper.app.security.PinManager
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 
@@ -53,7 +39,7 @@ fun SetPinScreen(
         confirming = confirming,
         enteredCount = pin.length,
         error = error,
-        inputEnabled = !saving,
+        saving = saving,
         confirmEnabled = pin.length >= PinManager.MIN_PIN_LENGTH,
         onDigit = { digit ->
             if (pin.length < MAX_PIN_LENGTH) {
@@ -91,67 +77,34 @@ private fun SetPinContent(
     confirming: Boolean,
     enteredCount: Int,
     error: String?,
-    inputEnabled: Boolean,
+    saving: Boolean,
     confirmEnabled: Boolean,
     onDigit: (Char) -> Unit,
     onBackspace: () -> Unit,
     onConfirm: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            // These two screens have no Scaffold of their own, so they inset themselves.
-            .windowInsetsPadding(WindowInsets.systemBars)
-            .padding(horizontal = 32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(
-            text = if (confirming) "Confirm your PIN" else "Create a PIN",
-            style = MaterialTheme.typography.headlineMedium,
-            textAlign = TextAlign.Center,
-        )
-        Text(
-            text = if (confirming) {
-                "Enter it once more to be sure"
-            } else {
-                "At least ${PinManager.MIN_PIN_LENGTH} digits. It unlocks the vault if biometrics " +
-                    "are unavailable."
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-
-        PinDots(
-            enteredCount = enteredCount,
-            modifier = Modifier.padding(vertical = 32.dp),
-        )
-
-        Column(
-            modifier = Modifier.height(48.dp),
-            verticalArrangement = Arrangement.Center,
-        ) {
-            if (error != null) {
-                Text(
-                    text = error,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                    textAlign = TextAlign.Center,
-                )
-            }
-        }
-
-        PinPad(
-            onDigit = onDigit,
-            onBackspace = onBackspace,
-            onConfirm = onConfirm,
-            enabled = inputEnabled,
-            confirmEnabled = confirmEnabled,
-        )
-    }
+    PinScreenLayout(
+        title = if (confirming) "Confirm your PIN" else "Create a PIN",
+        subtitle = if (confirming) {
+            "Enter it once more to be sure"
+        } else {
+            "At least ${PinManager.MIN_PIN_LENGTH} digits. It unlocks the vault if biometrics " +
+                "are unavailable."
+        },
+        enteredCount = enteredCount,
+        status = when {
+            saving -> PinStatus.checking("Creating your vault…")
+            error != null -> PinStatus(error, isError = true)
+            else -> null
+        },
+        keysEnabled = !saving,
+        confirmEnabled = confirmEnabled,
+        onDigit = onDigit,
+        onBackspace = onBackspace,
+        onConfirm = onConfirm,
+        modifier = modifier,
+    )
 }
 
 private const val MAX_PIN_LENGTH = 12
@@ -164,7 +117,7 @@ private fun SetPinContentPreview() {
             confirming = false,
             enteredCount = 2,
             error = null,
-            inputEnabled = true,
+            saving = false,
             confirmEnabled = false,
             onDigit = {},
             onBackspace = {},
@@ -181,7 +134,7 @@ private fun SetPinContentMismatchPreview() {
             confirming = false,
             enteredCount = 0,
             error = "PINs do not match. Try again.",
-            inputEnabled = true,
+            saving = false,
             confirmEnabled = false,
             onDigit = {},
             onBackspace = {},

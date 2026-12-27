@@ -5,15 +5,16 @@ import android.text.InputType
 import android.view.View
 import android.view.autofill.AutofillId
 import com.vaultkeeper.app.domain.autofill.AutofillFieldClassifier
-import com.vaultkeeper.app.domain.autofill.AutofillFieldKind
-import com.vaultkeeper.app.domain.autofill.AutofillTarget
 import com.vaultkeeper.app.domain.autofill.FieldSignals
+import com.vaultkeeper.app.domain.autofill.FormField
+import com.vaultkeeper.app.domain.autofill.LoginFormFinder
 
 // LEARN: The translation layer between Android's view of a form and this app's. It walks the
 // AssistStructure -- a tree of every node in the requesting app's window -- and reduces it to two
-// field ids and an AutofillTarget. Every judgement it makes is delegated to
-// AutofillFieldClassifier in domain; what lives here is only the tree walk and the business of
-// lifting four values off a ViewNode, because those are the parts that need Android to exist.
+// field ids and the name of whoever is asking. Every judgement it makes is delegated to domain:
+// AutofillFieldClassifier says what a box is for, and LoginFormFinder which boxes are the form. What
+// lives here is only the tree walk and the business of lifting values off a ViewNode, because those
+// are the parts that need Android to exist.
 //
 // The split is what makes the interesting half testable. An AssistStructure cannot be constructed
 // outside the framework -- it has no public constructor and its nodes are populated by the system
@@ -30,58 +31,48 @@ class AutofillStructureParser {
     fun parse(structures: List<AssistStructure>): ParsedForm? {
         val structure = structures.lastOrNull() ?: return null
 
-        var webDomain: String? = null
-        var usernameId: AutofillId? = null
-        var passwordId: AutofillId? = null
+        val fields = mutableListOf<FormField<AutofillId>>()
+        val domains = mutableSetOf<String>()
 
-        fun visit(node: AssistStructure.ViewNode) {
-            // The domain is carried by whichever node the browser chose to put it on, which is not
-            // reliably the root or the input, so it is taken from the first node that has one.
-            if (webDomain.isNullOrBlank()) {
-                webDomain = node.webDomain?.takeIf { it.isNotBlank() }
+        // A page puts its site on the node that contains it, so each box belongs to the nearest
+        // site above it. That is what keeps a page embedded in another page apart from it.
+        fun visit(node: AssistStructure.ViewNode, enclosingDomain: String?) {
+            val domain = node.webDomain?.takeIf { it.isNotBlank() }?.also { domains += it }
+                ?: enclosingDomain
+
+            node.autofillId?.let { id ->
+                val kind = AutofillFieldClassifier.classify(node.toSignals())
+                fields += FormField(id, kind, domain)
             }
 
-            val id = node.autofillId
-            if (id != null) {
-                when (AutofillFieldClassifier.classify(node.toSignals())) {
-                    // First of each wins. A form with two password boxes is a sign-up flow
-                    // confirming a new one, and offering to fill the confirmation box from the
-                    // vault is not useful; a form with two username-ish boxes is usually a label
-                    // and an input, of which only one accepts text and reaches this branch.
-                    AutofillFieldKind.USERNAME -> if (usernameId == null) usernameId = id
-                    AutofillFieldKind.PASSWORD -> if (passwordId == null) passwordId = id
-                    AutofillFieldKind.IGNORED -> Unit
-                }
-            }
-
-            for (i in 0 until node.childCount) visit(node.getChildAt(i))
+            for (i in 0 until node.childCount) visit(node.getChildAt(i), domain)
         }
 
         for (i in 0 until structure.windowNodeCount) {
-            visit(structure.getWindowNodeAt(i).rootViewNode)
+            visit(structure.getWindowNodeAt(i).rootViewNode, enclosingDomain = null)
         }
 
         val packageName = structure.activityComponent?.packageName.orEmpty()
         if (packageName.isBlank()) return null
-        if (usernameId == null && passwordId == null) return null
+        val login = LoginFormFinder.find(fields, domains) ?: return null
 
         return ParsedForm(
-            target = AutofillTarget(packageName = packageName, webDomain = webDomain),
-            usernameId = usernameId,
-            passwordId = passwordId,
+            packageName = packageName,
+            claimedDomain = login.webDomain,
+            usernameId = login.usernameId,
+            passwordId = login.passwordId,
         )
     }
 }
 
 /** Everything the fill path needs: who is asking, and which two boxes to put values in. */
 data class ParsedForm(
-    val target: AutofillTarget,
+    val packageName: String,
+    /** The site the app says it is showing. Any app can say anything -- see AutofillTarget. */
+    val claimedDomain: String?,
     val usernameId: AutofillId?,
     val passwordId: AutofillId?,
-) {
-    /** The ids the response is built for, in a fresh array because the framework keeps a reference. */
-    fun autofillIds(): Array<AutofillId> = listOfNotNull(usernameId, passwordId).toTypedArray()
-}
+)
 
 /**
  * Lifts the four signals the classifier is allowed to see off one node.

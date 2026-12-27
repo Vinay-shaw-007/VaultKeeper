@@ -79,7 +79,6 @@ class VaultPassphraseProvider(
 
         store.writePinSalt(salt.toBase64())
         store.writePinWrappedPassphrase(wrapWithPin(passphrase, pin, salt))
-        store.writeFailedAttempts(0)
 
         enrolBiometric(passphrase)
         passphrase
@@ -117,10 +116,10 @@ class VaultPassphraseProvider(
      * key was invalidated by an enrolment change, in which case the stale record is dropped so the
      * UI stops offering a path that cannot work.
      */
-    fun biometricUnlockCipher(): Cipher? {
-        if (!hasBiometricUnlock()) return null
-        return try {
-            val privateKey = keyProvider.getAuthBoundPrivateKey() ?: return null
+    suspend fun biometricUnlockCipher(): Cipher? = withContext(dispatcher) {
+        if (!hasBiometricUnlock()) return@withContext null
+        try {
+            val privateKey = keyProvider.getAuthBoundPrivateKey() ?: return@withContext null
             Cipher.getInstance(RSA_TRANSFORMATION)
                 .apply { init(Cipher.DECRYPT_MODE, privateKey, oaepParameters()) }
         } catch (_: KeyPermanentlyInvalidatedException) {
@@ -136,14 +135,15 @@ class VaultPassphraseProvider(
      *
      * @return the passphrase, or null if the record could not be unwrapped.
      */
-    fun unlockWithBiometric(authenticatedCipher: Cipher): ByteArray? {
-        val record = store.readBiometricWrappedPassphrase() ?: return null
-        return try {
-            authenticatedCipher.doFinal(record.fromBase64())
-        } catch (_: GeneralSecurityException) {
-            null
+    suspend fun unlockWithBiometric(authenticatedCipher: Cipher): ByteArray? =
+        withContext(dispatcher) {
+            val record = store.readBiometricWrappedPassphrase() ?: return@withContext null
+            try {
+                authenticatedCipher.doFinal(record.fromBase64())
+            } catch (_: GeneralSecurityException) {
+                null
+            }
         }
-    }
 
     /** Drops the biometric copy, leaving the PIN as the only way in. */
     fun discardBiometricUnlock() {

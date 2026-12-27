@@ -4,48 +4,41 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.IntentSender
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.os.Parcelable
 import android.view.WindowManager
 import android.view.autofill.AutofillId
 import android.view.autofill.AutofillManager
-import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.IntentCompat
 import androidx.fragment.app.FragmentActivity
-import androidx.lifecycle.lifecycleScope
 import com.vaultkeeper.app.domain.autofill.AutofillTarget
+import com.vaultkeeper.app.domain.autofill.BrowserVerifier
 import com.vaultkeeper.app.domain.model.Credential
-import com.vaultkeeper.app.domain.usecase.FindAutofillCredentialsUseCase
-import com.vaultkeeper.app.domain.usecase.RevealCredentialUseCase
+import com.vaultkeeper.app.presentation.autofill.AutofillPickerScreen
 import com.vaultkeeper.app.presentation.lock.LockScreen
 import com.vaultkeeper.app.security.AutoLock
 import com.vaultkeeper.app.security.VaultSession
 import com.vaultkeeper.app.ui.theme.VaultKeeperTheme
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.launch
 import java.util.UUID
 import javax.inject.Inject
 
-// LEARN: What stands between another app's login form and this vault. It is launched by a tap on a
-// row in the autofill dropdown, and does one of two things:
-//
-//   "Unlock vault"        shows LockScreen, then replies with the rows for that form.
-//   one credential's row  replies with that credential, password included.
-//
-// The second usually shows nothing at all: the vault is open, so it answers and finishes, which is
-// why its theme is translucent. If the vault locked itself between the dropdown appearing and the
-// tap, LockScreen comes first there too.
+// LEARN: What stands between another app's login form and this vault. A tap on VaultKeeper's row in
+// the autofill dropdown opens it: the lock screen if the vault is locked, then the list of logins to
+// choose from. The one that is chosen is the only thing that ever leaves.
 //
 // It reuses LockScreen itself rather than a lookalike, which is the whole point of the screen being
-// a plain composable taking a callback. The PIN keypad, the persisted five-strike lockout, the
-// biometric prompt and the self-healing enrolment are the same code paths the app's own lock uses,
-// so there is no second implementation to keep in step and no cheaper unlock reachable from here.
+// a plain composable. The PIN keypad, the lockout, the biometric prompt and the self-healing
+// enrolment are the same code paths the app's own lock uses, so there is no second implementation
+// to keep in step and no cheaper unlock reachable from here.
 //
 // FragmentActivity for the same reason MainActivity is one: androidx.biometric's public
 // BiometricPrompt constructors all take one, and LockScreen looks for exactly that through
@@ -54,22 +47,19 @@ import javax.inject.Inject
 class AutofillUnlockActivity : FragmentActivity() {
 
     @Inject
-    lateinit var findAutofillCredentials: FindAutofillCredentialsUseCase
-
-    @Inject
-    lateinit var revealCredential: RevealCredentialUseCase
-
-    @Inject
     lateinit var session: VaultSession
 
     @Inject
     lateinit var autoLock: AutoLock
 
+    @Inject
+    lateinit var browsers: BrowserVerifier
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // The same reasoning as MainActivity: this draws a keypad over another app's login form,
-        // and the recents thumbnail is the leak that actually happens.
+        // The same reasoning as MainActivity: this draws a keypad and a list of accounts over
+        // another app's login form, and the recents thumbnail is the leak that actually happens.
         window.setFlags(
             WindowManager.LayoutParams.FLAG_SECURE,
             WindowManager.LayoutParams.FLAG_SECURE,
@@ -86,113 +76,89 @@ class AutofillUnlockActivity : FragmentActivity() {
         }
 
         // Asked here because the check in onActivityStarted comes after this method, and an
-        // unlocked vault is about to be answered from without showing anything.
+        // unlocked vault is about to be listed without asking for anything.
         autoLock.lockIfExpired()
-        if (session.isUnlocked) {
-            reply(form)
-            return
-        }
+
+        val target = AutofillTarget.identify(form.packageName, form.claimedDomain, browsers)
+        val appName = labelOf(form.packageName)
 
         enableEdgeToEdge()
         setContent {
+            // Follows the session, as MainActivity does, so the list goes away if the vault locks.
+            val unlocked by session.unlocked.collectAsState()
+
             VaultKeeperTheme {
                 // Surface, because the window behind this activity is transparent.
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    LockScreen(onAuthenticated = { reply(form) })
+                    if (unlocked) {
+                        AutofillPickerScreen(
+                            target = target,
+                            appName = appName,
+                            onPicked = { replyWith(it, form) },
+                            // No result is a cancelled one: Android goes back to the form and
+                            // offers the row again the next time a field is tapped.
+                            onCancel = ::finish,
+                        )
+                    } else {
+                        LockScreen()
+                    }
                 }
             }
         }
     }
 
-    private fun reply(form: ParsedForm) {
-        val credentialId = intent.getLongExtra(EXTRA_CREDENTIAL_ID, Credential.NO_ID)
-        lifecycleScope.launch {
-            if (credentialId == Credential.NO_ID) replyWithRows(form) else replyWith(credentialId, form)
-            finish()
-        }
-    }
-
-    /**
-     * Hands the framework the rows that could not be built before the unlock.
-     *
-     * EXTRA_AUTHENTICATION_RESULT is the documented channel: the framework treats the returned
-     * FillResponse as though the service had produced it originally, so the user sees the rows
-     * appear on the form they were already looking at rather than being sent back to it.
-     *
-     * A null response is still RESULT_OK. The unlock succeeded and the honest answer is "nothing
-     * saved for this app" -- reporting cancellation instead would make a correct empty vault look
-     * like a failed PIN.
-     */
-    private suspend fun replyWithRows(form: ParsedForm) {
-        val response = runCatching {
-            val matched = findAutofillCredentials(form.target)
-            if (matched.isNotEmpty()) {
-                AutofillResponseBuilder.datasets(this, form, matched)
-            } else {
-                // Same fallback as the unlocked path in VaultAutofillService, so a user who
-                // had to unlock sees exactly what a user with a warm app sees.
-                AutofillResponseBuilder.datasets(
-                    this,
-                    form,
-                    findAutofillCredentials.all(),
-                    unmatched = true,
-                )
-            }
-        }.getOrNull()
-        setResult(RESULT_OK, resultOf(response))
-    }
-
-    /** Hands over the one credential whose row was tapped. */
-    private suspend fun replyWith(credentialId: Long, form: ParsedForm) {
-        val credential = revealCredential(credentialId)
-        if (credential == null) {
-            // Said out loud, because the alternative is a row that does nothing when tapped.
-            Toast.makeText(this, "This password could not be read.", Toast.LENGTH_LONG).show()
-            setResult(RESULT_CANCELED)
-            return
-        }
-
-        val result = resultOf(AutofillResponseBuilder.filled(this, form, credential))
+    /** Hands over the login that was picked. */
+    private fun replyWith(credential: Credential, form: ParsedForm) {
+        val result = Intent().putExtra(
+            AutofillManager.EXTRA_AUTHENTICATION_RESULT,
+            AutofillResponseBuilder.filled(this, form, credential),
+        )
         // Otherwise the system keeps the answer and can fill this form again without asking, which
         // would leave a readable password outside the vault after it had locked.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             result.putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT_EPHEMERAL_DATASET, true)
         }
         setResult(RESULT_OK, result)
+        finish()
     }
 
-    private fun resultOf(value: Parcelable?): Intent =
-        Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, value)
+    /**
+     * The name of the asking app, as its icon is labelled, or null if it cannot be seen.
+     *
+     * Android hides most other apps from this one. It makes an exception for an app that is waiting
+     * for this activity's result, which is the only app this is ever asked about.
+     */
+    private fun labelOf(packageName: String): String? = try {
+        packageManager.getApplicationInfo(packageName, 0).loadLabel(packageManager).toString()
+    } catch (_: PackageManager.NameNotFoundException) {
+        null
+    }
 
     companion object {
         private const val EXTRA_PACKAGE = "vaultkeeper.autofill.package"
-        private const val EXTRA_WEB_DOMAIN = "vaultkeeper.autofill.web_domain"
+        private const val EXTRA_CLAIMED_DOMAIN = "vaultkeeper.autofill.claimed_domain"
         private const val EXTRA_USERNAME_ID = "vaultkeeper.autofill.username_id"
         private const val EXTRA_PASSWORD_ID = "vaultkeeper.autofill.password_id"
-        private const val EXTRA_CREDENTIAL_ID = "vaultkeeper.autofill.credential_id"
 
         /**
-         * What the framework launches when a row is tapped: [credentialId]'s row, or the "Unlock
-         * vault" row when it is [Credential.NO_ID].
+         * What the framework launches when the row is tapped.
          *
          * The PendingIntent is mutable because the framework writes the session's own extras into
-         * it before sending. That is also why every extra is always present, even when it is null
-         * or NO_ID: the app being filled does the sending, extras can be added at that point but
-         * not replaced, and one left out would be one it could supply. An app that could name a
-         * credential id could ask for any password in the vault.
+         * it before sending. That is also why every extra is always present, even when it is null:
+         * the app being filled does the sending, extras can be added at that point but not
+         * replaced, and one left out would be one it could supply.
          *
          * The random identifier makes each PendingIntent its own. Android otherwise treats two
          * intents that differ only in extras as the same one, so building the dropdown for a
-         * second form would cancel, or worse redirect, the rows still showing on the first.
+         * second form would cancel, or worse redirect, the row still showing on the first.
          */
-        fun sender(context: Context, form: ParsedForm, credentialId: Long): IntentSender {
+        fun sender(context: Context, form: ParsedForm): IntentSender {
             val intent = Intent(context, AutofillUnlockActivity::class.java).apply {
                 identifier = UUID.randomUUID().toString()
-                putExtra(EXTRA_PACKAGE, form.target.packageName)
-                putExtra(EXTRA_WEB_DOMAIN, form.target.webDomain)
+                putExtra(EXTRA_PACKAGE, form.packageName)
+                putExtra(EXTRA_CLAIMED_DOMAIN, form.claimedDomain)
                 putExtra(EXTRA_USERNAME_ID, form.usernameId)
                 putExtra(EXTRA_PASSWORD_ID, form.passwordId)
-                putExtra(EXTRA_CREDENTIAL_ID, credentialId)
             }
             return PendingIntent
                 .getActivity(context, 0, intent, PendingIntent.FLAG_MUTABLE)
@@ -217,10 +183,8 @@ class AutofillUnlockActivity : FragmentActivity() {
             if (usernameId == null && passwordId == null) return null
 
             return ParsedForm(
-                target = AutofillTarget(
-                    packageName = packageName,
-                    webDomain = getStringExtra(EXTRA_WEB_DOMAIN),
-                ),
+                packageName = packageName,
+                claimedDomain = getStringExtra(EXTRA_CLAIMED_DOMAIN),
                 usernameId = usernameId,
                 passwordId = passwordId,
             )

@@ -8,8 +8,11 @@ import com.vaultkeeper.app.data.local.GroupWithCount
 import com.vaultkeeper.app.domain.model.Credential
 import com.vaultkeeper.app.domain.model.CredentialGroup
 import com.vaultkeeper.app.domain.model.CredentialSummary
+import com.vaultkeeper.app.domain.model.StoredCredential
 import com.vaultkeeper.app.security.EncryptedPayload
 import com.vaultkeeper.app.security.KeystoreManager
+import java.security.GeneralSecurityException
+import java.security.ProviderException
 
 // LEARN: Why these live in `data` and not next to the domain model. They reference
 // CredentialEntity, a Room type; putting them in domain/model would make the domain layer import
@@ -39,18 +42,46 @@ internal fun CredentialSummaryWithGroup.toDomain(): CredentialSummary = Credenti
 )
 
 /** Decrypts the stored password and widens the joined row into the domain model. */
-internal fun CredentialWithGroup.toDomain(keystore: KeystoreManager): Credential = Credential(
-    id = credential.id,
-    siteName = credential.siteName,
-    siteUrl = credential.siteUrl,
-    username = credential.username,
-    password = String(
-        keystore.decrypt(EncryptedPayload.fromBase64String(credential.encryptedPassword)),
-    ),
-    group = group?.toDomain(),
-    createdAtEpochMillis = credential.createdAt,
-    updatedAtEpochMillis = credential.updatedAt,
-)
+internal fun CredentialWithGroup.toDomain(keystore: KeystoreManager): StoredCredential {
+    val password = keystore.decryptOrNull(credential.encryptedPassword)
+        ?: return StoredCredential.Damaged(
+            CredentialSummary(
+                id = credential.id,
+                siteName = credential.siteName,
+                siteUrl = credential.siteUrl,
+                username = credential.username,
+                group = group?.toDomain(),
+                createdAtEpochMillis = credential.createdAt,
+                updatedAtEpochMillis = credential.updatedAt,
+            ),
+        )
+    return StoredCredential.Readable(
+        Credential(
+            id = credential.id,
+            siteName = credential.siteName,
+            siteUrl = credential.siteUrl,
+            username = credential.username,
+            password = password,
+            group = group?.toDomain(),
+            createdAtEpochMillis = credential.createdAt,
+            updatedAtEpochMillis = credential.updatedAt,
+        ),
+    )
+}
+
+/** Three exceptions, because there are three ways for a stored password not to open. */
+private fun KeystoreManager.decryptOrNull(stored: String): String? = try {
+    String(decrypt(EncryptedPayload.fromBase64String(stored)))
+} catch (_: GeneralSecurityException) {
+    // It was sealed with another key, or it has been altered.
+    null
+} catch (_: ProviderException) {
+    // How a Keystore reports a hardware fault, and not a GeneralSecurityException.
+    null
+} catch (_: IllegalArgumentException) {
+    // The stored text is not a sealed payload at all.
+    null
+}
 
 /**
  * Encrypts the password and narrows the model into a storable row.

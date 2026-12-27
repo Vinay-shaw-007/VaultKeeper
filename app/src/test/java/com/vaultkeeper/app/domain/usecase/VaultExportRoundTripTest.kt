@@ -52,7 +52,7 @@ class VaultExportRoundTripTest {
         )
 
         val exported = export(PASSPHRASE)
-        assertEquals(ExportResult.Exported(3), exported)
+        assertEquals(ExportResult.Exported(3, leftOut = emptyList()), exported)
 
         // A second device would start with an empty vault; emptying this one models that without
         // needing a second database.
@@ -120,7 +120,7 @@ class VaultExportRoundTripTest {
             credential(2, "Loose", null, "bob", "pw"),
         )
 
-        assertEquals(ExportResult.Exported(2), export(PASSPHRASE))
+        assertEquals(ExportResult.Exported(2, leftOut = emptyList()), export(PASSPHRASE))
 
         // A fresh device: no credentials and no groups at all.
         repository.stored.value = emptyList()

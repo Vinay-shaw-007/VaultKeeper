@@ -1,6 +1,9 @@
 package com.vaultkeeper.app.security
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -9,9 +12,6 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.security.PrivateKey
-import java.security.PublicKey
-import javax.crypto.spec.SecretKeySpec
 
 /**
  * JVM unit test -- runs under `gradlew test`, no device or emulator required.
@@ -26,29 +26,12 @@ import javax.crypto.spec.SecretKeySpec
  */
 class PinManagerTest {
 
-    private class InMemoryVaultKeyStore : VaultKeyStore {
-        var pinWrapped: String? = null
-        var salt: String? = null
-        var biometricWrapped: String? = null
-        private var attempts = 0
-
-        override fun readPinWrappedPassphrase(): String? = pinWrapped
-        override fun writePinWrappedPassphrase(record: String) { pinWrapped = record }
-        override fun readPinSalt(): String? = salt
-        override fun writePinSalt(salt: String) { this.salt = salt }
-        override fun readBiometricWrappedPassphrase(): String? = biometricWrapped
-        override fun writeBiometricWrappedPassphrase(record: String) { biometricWrapped = record }
-        override fun clearBiometricWrappedPassphrase() { biometricWrapped = null }
-        override fun readFailedAttempts(): Int = attempts
-        override fun writeFailedAttempts(count: Int) { attempts = count }
-        override fun clear() {
-            pinWrapped = null; salt = null; biometricWrapped = null; attempts = 0
-        }
-    }
-
     private val store = InMemoryVaultKeyStore()
     private val session = VaultSession()
     private var erasedDatabases = 0
+
+    /** Time since boot. A reboot is this going back to zero. */
+    private var now = 1_000_000L
 
     private val passphraseProvider = VaultPassphraseProvider(
         store = store,
@@ -58,7 +41,10 @@ class PinManagerTest {
         dispatcher = Dispatchers.Unconfined,
     )
 
-    private val pinManager = PinManager(passphraseProvider, store, session)
+    private val pinManager = pinManager()
+
+    /** Another one over the same store is the app having been killed and started again. */
+    private fun pinManager() = PinManager(passphraseProvider, store, session, elapsedMillis = { now })
 
     @Test
     fun `the correct PIN unlocks the vault and yields the passphrase`() = runTest {
@@ -66,7 +52,7 @@ class PinManagerTest {
         val created = session.copyPassphrase()
         session.lock()
 
-        assertTrue(pinManager.verifyPin("142857"))
+        assertEquals(PinResult.Unlocked, pinManager.verifyPin("142857"))
 
         // Not merely "the check passed" -- the same 32 bytes came back out of the wrapping.
         assertArrayEquals(created, session.copyPassphrase())
@@ -77,9 +63,9 @@ class PinManagerTest {
         pinManager.setPin("142857")
         session.lock()
 
-        assertFalse(pinManager.verifyPin("758241"))
-        assertFalse(pinManager.verifyPin("1428570"))
-        assertFalse(pinManager.verifyPin(""))
+        assertTrue(pinManager.verifyPin("758241") is PinResult.Wrong)
+        assertTrue(pinManager.verifyPin("1428570") is PinResult.Wrong)
+        assertTrue(pinManager.verifyPin("") is PinResult.Wrong)
 
         // The point of the redesign: a failed unlock produces no passphrase, so there is no
         // boolean an attacker could flip to reach the data.
@@ -99,7 +85,7 @@ class PinManagerTest {
     fun `a PIN shorter than the minimum is refused and no vault is created`() = runTest {
         assertFalse(pinManager.setPin("12345"))
 
-        assertNull(store.pinWrapped)
+        assertNull(store.readPinWrappedPassphrase())
         assertFalse(pinManager.isPinSet())
         assertFalse(session.isUnlocked)
     }
@@ -116,7 +102,7 @@ class PinManagerTest {
     fun `the stored record is neither the PIN nor the passphrase`() = runTest {
         pinManager.setPin("142857")
 
-        val record = requireNotNull(store.pinWrapped)
+        val record = requireNotNull(store.readPinWrappedPassphrase())
         assertFalse(record.contains("142857"))
         assertNotEquals(
             java.util.Base64.getEncoder().encodeToString(session.copyPassphrase()),
@@ -127,14 +113,14 @@ class PinManagerTest {
     @Test
     fun `the same PIN produces a different record every time a vault is created`() = runTest {
         pinManager.setPin("142857")
-        val first = store.pinWrapped
+        val first = store.readPinWrappedPassphrase()
 
         pinManager.setPin("142857")
-        val second = store.pinWrapped
+        val second = store.readPinWrappedPassphrase()
 
         // A fresh salt and fresh GCM IVs at both wrapping layers.
         assertNotEquals(first, second)
-        assertTrue(pinManager.verifyPin("142857"))
+        assertEquals(PinResult.Unlocked, pinManager.verifyPin("142857"))
     }
 
     @Test
@@ -142,9 +128,9 @@ class PinManagerTest {
         pinManager.setPin("142857")
 
         // The JVM fake cannot produce an auth-bound key, and that must not break the PIN path.
-        assertNull(store.biometricWrapped)
+        assertNull(store.readBiometricWrappedPassphrase())
         assertNull(pinManager.biometricUnlockCipher())
-        assertTrue(pinManager.verifyPin("142857"))
+        assertEquals(PinResult.Unlocked, pinManager.verifyPin("142857"))
     }
 
     @Test
@@ -170,11 +156,140 @@ class PinManagerTest {
         // ever tracks the creation policy, the owner is locked out of their own data with no
         // error that explains why and no recovery short of wiping it.
         assertTrue(FOUR_DIGIT_PIN.length >= PinManager.MIN_UNLOCK_PIN_LENGTH)
-        assertTrue(pinManager.verifyPin(FOUR_DIGIT_PIN))
+        assertEquals(PinResult.Unlocked, pinManager.verifyPin(FOUR_DIGIT_PIN))
 
         // And the policy really is the stricter of the two, or this test proves nothing.
         assertTrue(PinManager.MIN_UNLOCK_PIN_LENGTH < PinManager.MIN_PIN_LENGTH)
         assertFalse(pinManager.setPin(FOUR_DIGIT_PIN))
+    }
+
+    // ---- Guessing ---------------------------------------------------------------------------
+
+    private suspend fun failRound() = repeat(5) { pinManager.verifyPin("000000") }
+
+    @Test
+    fun `the fifth wrong PIN starts a wait, and says how many are left until then`() = runTest {
+        pinManager.setPin("142857")
+
+        val results = List(5) { pinManager.verifyPin("000000") }
+
+        assertEquals(
+            listOf(4, 3, 2, 1).map { PinResult.Wrong(attemptsLeft = it) } + PinResult.LockedOut,
+            results,
+        )
+        assertEquals(30_000L, pinManager.lockoutRemainingMillis())
+    }
+
+    @Test
+    fun `the right PIN is refused during a wait and accepted after it`() = runTest {
+        pinManager.setPin("142857")
+        session.lock()
+        failRound()
+
+        now += 29_999
+        assertEquals(PinResult.LockedOut, pinManager.verifyPin("142857"))
+        assertFalse(session.isUnlocked)
+
+        now += 1
+        assertEquals(PinResult.Unlocked, pinManager.verifyPin("142857"))
+    }
+
+    @Test
+    fun `every round of wrong PINs is followed by a longer wait, up to an hour`() = runTest {
+        pinManager.setPin("142857")
+
+        val waits = List(7) {
+            failRound()
+            pinManager.lockoutRemainingMillis().also { now += it }
+        }
+
+        // Serving a wait used to clear the count, so this was thirty seconds forever.
+        assertEquals(listOf(30L, 60, 300, 900, 3_600, 3_600, 3_600).map { it * 1_000 }, waits)
+    }
+
+    @Test
+    fun `guessing every six-digit PIN takes over twenty years`() {
+        // The figure in PinManager's own comments. They once said seven years, and it was 69 days.
+        val millis = (1..1_000_000).sumOf { PinManager.waitAfter(it) }
+
+        assertEquals(22, millis / (365L * 24 * 60 * 60 * 1_000))
+    }
+
+    @Test
+    fun `opening the vault clears the count, so the next mistake starts from the beginning`() = runTest {
+        pinManager.setPin("142857")
+        failRound()
+        now += 30_000
+        pinManager.verifyPin("142857")
+
+        failRound()
+
+        assertEquals(30_000L, pinManager.lockoutRemainingMillis())
+    }
+
+    @Test
+    fun `killing the app does not shorten a wait`() = runTest {
+        pinManager.setPin("142857")
+        failRound()
+        now += 10_000
+
+        val restarted = pinManager()
+
+        assertEquals(20_000L, restarted.lockoutRemainingMillis())
+        assertEquals(PinResult.LockedOut, restarted.verifyPin("142857"))
+    }
+
+    @Test
+    fun `restarting the phone starts the wait again rather than ending it`() = runTest {
+        pinManager.setPin("142857")
+        failRound()
+
+        // The clock is back near zero, and the stored end of the wait is far in its future.
+        now = 5_000
+        assertEquals(30_000L, pinManager.lockoutRemainingMillis())
+
+        // And it does end: it is not measured against the old clock from here on.
+        now += 30_000
+        assertEquals(PinResult.Unlocked, pinManager.verifyPin("142857"))
+    }
+
+    @Test
+    fun `a wait that has been served does not come back when the phone restarts`() = runTest {
+        pinManager.setPin("142857")
+        failRound()
+        now += 30_000
+        assertEquals(0L, pinManager.lockoutRemainingMillis())
+
+        now = 5_000
+
+        assertEquals(0L, pinManager.lockoutRemainingMillis())
+        // The five attempts are still held against whoever it was, though.
+        failRound()
+        assertEquals(60_000L, pinManager.lockoutRemainingMillis())
+    }
+
+    @Test
+    fun `two PINs entered at once are checked one after the other`() = runTest {
+        // On a dispatcher that really does put each check off until later, so that the two overlap.
+        val provider = VaultPassphraseProvider(
+            store = store,
+            fileEraser = { },
+            keystoreManager = KeystoreManager(FakeKeyProvider()),
+            keyProvider = FakeKeyProvider(),
+            dispatcher = StandardTestDispatcher(testScheduler),
+        )
+        val pinManager = PinManager(provider, store, session, elapsedMillis = { now })
+        pinManager.setPin("142857")
+        repeat(4) { pinManager.verifyPin("000000") }
+
+        // One attempt left, and two callers after it. Both reading the count before either writes
+        // it would let both through.
+        val results = listOf(
+            async { pinManager.verifyPin("000000") },
+            async { pinManager.verifyPin("142857") },
+        ).awaitAll()
+
+        assertEquals(listOf(PinResult.LockedOut, PinResult.LockedOut), results)
     }
 
     private companion object {

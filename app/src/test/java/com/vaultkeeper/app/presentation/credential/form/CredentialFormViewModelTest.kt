@@ -308,6 +308,49 @@ class CredentialFormViewModelTest {
     }
 
     @Test
+    fun `an entry with an unreadable password opens with everything else in place`() =
+        runTest(dispatcher) {
+            repository.stored.value = listOf(storedDuplicate())
+            repository.unreadable += 9
+            val viewModel = viewModel()
+
+            viewModel.load(9L)
+            runCurrent()
+
+            val state = viewModel.state.value
+            assertTrue(state.passwordUnreadable)
+            assertEquals("Deploy key", state.siteName)
+            assertEquals("svc@example.com", state.username)
+            // Nothing to save until there is a password, or the entry would be stored without one.
+            assertEquals("", state.password)
+            assertFalse(state.canSave)
+
+            viewModel.onPasswordChange("a new password")
+            viewModel.onSave()
+            runCurrent()
+            assertEquals("a new password", repository.stored.value.single().password)
+        }
+
+    @Test
+    fun `a look-alike with an unreadable password still warns, and can be updated`() =
+        runTest(dispatcher) {
+            repository.stored.value = listOf(storedDuplicate())
+            repository.unreadable += 9
+            val viewModel = viewModel()
+            runCurrent()
+
+            fill(viewModel)
+            viewModel.onSave()
+            runCurrent()
+
+            val prompt = viewModel.state.value.duplicatePrompt!!
+            assertEquals(setOf(CredentialField.PASSWORD), prompt.changes)
+            viewModel.onUpdateExisting()
+            runCurrent()
+            assertEquals("hunter2", repository.stored.value.single().password)
+        }
+
+    @Test
     fun `editing a credential does not flag it as a duplicate of itself`() = runTest(dispatcher) {
         repository.stored.value = listOf(storedDuplicate())
         val viewModel = viewModel()

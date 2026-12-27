@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 VaultKeeper is a password manager past the end of **Phase 4 (credential CRUD)** — the last planned phase — plus a hardening pass and five post-phase features: **encrypted export/import**, **credential grouping**, **duplicate detection**, a **first-run onboarding flow**, and an **autofill service** (fill path verified end to end on hardware; saving is not built — see Autofill). The app is feature-complete end to end: a five-page intro on a fresh install, then unlock, then add / view / edit / delete credentials with live search, four sort orders, user-created groups managed on their own screen and shown as filter chips and sectioned headers, a duplicate check on save, secure clipboard handling, and an encrypted backup the user can carry to a new device. Once enabled in Android settings, it also fills logins in other apps, behind the same lock.
 
-What is real: the package layout and Hilt graph; the Room entity/DAO/database opened through SQLCipher with a Keystore-wrapped passphrase; AES-256-GCM per-field password encryption on top of that; root detection gating `MainActivity`; the app lock (PBKDF2 PIN, `BIOMETRIC_STRONG` prompt, persisted five-strike lockout); and the full credential UI backed by a reactive `combine()` pipeline.
+What is real: the package layout and Hilt graph; the Room entity/DAO/database opened through SQLCipher with a Keystore-wrapped passphrase; AES-256-GCM per-field password encryption on top of that; root detection gating `MainActivity`; the app lock (PBKDF2 PIN, `BIOMETRIC_STRONG` prompt, persisted, growing lockout); and the full credential UI backed by a reactive `combine()` pipeline.
 
 The unlock is cryptographic, not cosmetic: the SQLCipher passphrase exists only in memory and only after a PIN or a Class 3 fingerprint has unwrapped it. There are no `TODO(Phase …)` markers left in `app/src/main`.
 
@@ -97,7 +97,7 @@ What is still open:
 - **The uploaded bundle carries no native debug symbols**, which Play warns about on every upload: `libsqlcipher.so` is native code and no symbol file was attached, so native crashes and ANRs will be harder to read in Play Console. It is advisory, it did not block anything, and it **cannot be fixed on `versionCode 1`** — symbols ship inside the artifact, so it needs a new bundle. Worth adding to the next release via `ndk { debugSymbolLevel = "FULL" }` on the release build type.
 - **The upload key is registered with Play and is still a single copy on one machine.** It lives at `C:/Users/abhis/keys/vaultkeeper-upload.jks` (alias `upload`, RSA 4096, valid to January 2054), its four properties are in `~/.gradle/gradle.properties` — outside the repo, as the signing note under Build configuration explains — and its fingerprints are confirmed to match what Play now expects (SHA-256 `68:9A:CF:…:53:90`). Back it up off this machine: it signs every future upload, and while a reset is possible it is a support round-trip.
 - **R8 is on and verified end to end on hardware.** `optimization { enable = true }`; see the two R8 notes under Build configuration. Nothing here is outstanding.
-- **A 6-digit PIN is now the minimum, and raising it needed two constants rather than one.** `MIN_PIN_LENGTH` is 6 and governs creation; `MIN_UNLOCK_PIN_LENGTH` stays 4 and governs what the unlock keypad will submit. The vault stores no record of how long the existing PIN is, only a blob it unwraps, so gating the unlock path on the new policy would permanently lock out a vault created under the old one. The dots follow the *policy* (six placeholders), the confirm button follows the *floor* — that split was got wrong once and reported from the device, so do not "simplify" the two constants into one. What is still open here is an escalating lockout; the flat five-strike one is unchanged.
+- **A 6-digit PIN is now the minimum, and raising it needed two constants rather than one.** `MIN_PIN_LENGTH` is 6 and governs creation; `MIN_UNLOCK_PIN_LENGTH` stays 4 and governs what the unlock keypad will submit. The vault stores no record of how long the existing PIN is, only a blob it unwraps, so gating the unlock path on the new policy would permanently lock out a vault created under the old one. The dots follow the *policy* (six placeholders), the confirm button follows the *floor* — that split was got wrong once and reported from the device, so do not "simplify" the two constants into one. The wait after wrong PINs now grows; see "Five wrong PINs start a wait" under App lock.
 - **Lint has no code findings.** As of 2026-12-27 it reports three ids, all of them "a newer version exists": `AndroidGradlePluginVersion`, `GradleDependency` and `NewerVersionAvailable`. They are cleared by updating dependencies, which is its own piece of work. `AutoboxingStateCreation` was fixed with `mutableLongStateOf`, and `DataExtractionRules` is suppressed on the manifest `<application>` with the reasoning inline.
 - **Nothing outstanding in the group feature.** The two behaviours that had never been driven on a device — duplicate-name rejection on create and rename, and delete-keeps-credentials seen on screen rather than only in the migration test — were confirmed on hardware on 2026-09-01; see "Verified on hardware" under Credential UI.
 - **Nothing outstanding in the export feature itself.** Both directions are verified on hardware; see "Encrypted export" below.
@@ -181,20 +181,23 @@ Two consequences to remember. `Context.getPackageName()` now returns `com.vinays
 ```
 domain/       model, repository interfaces, use-cases, export/ (VaultExportCodec, DocumentStore
               — contracts implemented in security/), autofill/ (AutofillTarget,
-              AutofillMatching, AutofillFieldClassifier)  (zero Android imports — JVM testable)
+              AutofillMatching, AutofillFieldClassifier, LoginFormFinder, TrustedBrowsers)
+              (zero Android imports — JVM testable)
 data/         local/ (Room entity, DAO, VaultDatabase, VaultConnection), repository/ (implements
               the domain interface)
-presentation/ navigation/, lock/ (LockScreen + LockViewModel, SetPinScreen + SetPinViewModel),
+presentation/ navigation/, lock/ (LockScreen + LockViewModel, SetPinScreen + SetPinViewModel,
+              UnlockGate, PinScreenLayout), autofill/ (AutofillPickerScreen + ViewModel),
               credential/list/, credential/form/, credential/detail/ (screen + ViewModel each),
               backup/ (VaultBackupScreen + VaultBackupViewModel), group/ (GroupListScreen +
               GroupListViewModel), onboarding/ (OnboardingScreen + OnboardingPages +
-              OnboardingViewModel), components/ (PinPad, Loading)
+              OnboardingViewModel), components/ (PinPad, PinStatus, Loading)
 security/     KeyProvider, KeystoreManager, EncryptedPayload, VaultPassphraseProvider,
               RootDetectionManager, PinManager, VaultKeyStore, VaultSession, AutoLock,
               BiometricHelper, PasswordGenerator, SecureClipboard, ClipboardWipeJobService,
               export/ (AesGcmVaultExportCodec, ExportDocument, ContentResolverDocumentStore)
 autofill/     VaultAutofillService, AutofillUnlockActivity, AutofillStructureParser,
-              AutofillResponseBuilder, AutofillPresentations, AutofillSetup
+              AutofillResponseBuilder, AutofillPresentations, AutofillSetup,
+              SignatureBrowserVerifier
               (the third entry point, alongside MainActivity and the Application)
 di/           SecurityModule, DatabaseModule, DataModule, DomainModule (Hilt, SingletonComponent)
 ```
@@ -213,13 +216,17 @@ security layer, not its owner — the unlock flow injects the same `KeystoreMana
 
 **Which graph is on screen follows `VaultSession.unlocked` and nothing else.** It used to be one graph with `lock` as the first stop and `popUpTo(inclusive)` keeping it off the back stack, which made "unlocked" a fact about navigation history. Android edits that history: when it kills the backgrounded process and the user returns, Navigation restores the stack as it was, which put the app on the credential list with the vault shut and **crashed it on every such return**. It also left no way to take a screen away, so nothing ever locked. Now `MainActivity` collects the session and `VaultKeeperNavHost` switches; no screen navigates *into* the vault. Which destinations are reachable before unlock is a security question, not a UX one, and the answer is which function they are listed in.
 
-Three details of that switch are load-bearing. The vault's `NavController` is remembered **above** the `if` and its graph is wrapped in a `SaveableStateProvider`, so a lock removes the screens from the composition but keeps the back stack, scroll positions and ViewModels — a half-typed credential survives. `LockedGraph` gets a **ViewModel store of its own**, cleared on each unlock, or the next lock would find the previous `LockViewModel` still `Authenticated`. And its start destination (`onboarding` or `lock`, from `PinManager.isPinSet()`) is asked **once per lock, not once per launch**, because a vault created since then has a PIN now. Creating a PIN opens the session too, so first run goes `onboarding → set_pin → list` and no longer asks for the PIN a third time.
+Three details of that switch are load-bearing. The vault's `NavController` is remembered **above** the `if` and its graph is wrapped in a `SaveableStateProvider`, so a lock removes the screens from the composition but keeps the back stack, scroll positions and ViewModels — a half-typed credential survives. `LockedGraph` gets a **ViewModel store of its own**, cleared on each unlock, or the next lock would find the previous `LockViewModel` with its last message still showing. And its start destination (`onboarding` or `lock`, from `PinManager.isPinSet()`) is asked **once per lock, not once per launch**, because a vault created since then has a PIN now. Creating a PIN opens the session too, so first run goes `onboarding → set_pin → list` and no longer asks for the PIN a third time.
 
 **Single-activity Compose app, and every screen owns its own window insets.** `MainActivity` calls `enableEdgeToEdge()` and wraps `VaultKeeperNavHost` in a `Scaffold` that contributes **background only** — `contentWindowInsets = WindowInsets(0, 0, 0, 0)`.
 
 That zero is load-bearing. The outer `Scaffold` used to inset its content for the system bars, and each credential screen has its own `Scaffold` + `TopAppBar` which insets for the status bar too — so the app bar was pushed down by that height *twice*, leaving an empty band above the title that looked like a second, blank app bar. Insets belong to whichever composable actually draws to the screen edge.
 
-So: a screen with its own `Scaffold` (the three credential screens) gets insets for free. A screen without one (`LockScreen`, `SetPinScreen`, `OnboardingScreen`) must apply `Modifier.windowInsetsPadding(WindowInsets.systemBars)` itself, as all three do.
+So: a screen with its own `Scaffold` (the three credential screens) gets insets for free. A screen without one must apply them itself: `OnboardingScreen` uses `WindowInsets.systemBars`, and the two PIN screens get `safeDrawing` from `PinScreenLayout`.
+
+**A screen with text fields also needs `consumeWindowInsets(innerPadding).imePadding()` on its scrolling content.** Edge-to-edge means the window no longer shrinks for the keyboard, so without it the keyboard covered Save on the add and edit form, and scrolling could not reach it. The `consume` half stops the navigation bar being counted twice.
+
+**All PIN entry shares `PinScreenLayout`**, which puts the text beside the keypad when the window is wide and short. On a phone held sideways the bottom row, with 0 and Confirm in it, used to be off the screen.
 
 **`MainActivity` extends `FragmentActivity`, not `ComponentActivity`.** Every public `androidx.biometric.BiometricPrompt` constructor takes a `FragmentActivity` — the library hosts its prompt in a fragment so it survives configuration change, and the `Context`-based constructor is `@RestrictTo(LIBRARY)`. `FragmentActivity` *is* a `ComponentActivity`, so `enableEdgeToEdge`, `setContent`, Hilt and `hiltViewModel()` are unaffected. This is not `AppCompatActivity`, so the plain `android:Theme.Material.Light.NoActionBar` window theme still works — do not "upgrade" it.
 
@@ -291,15 +298,19 @@ Three things about that shape are deliberate:
 
 So both `Cipher.init` calls pass an explicit `OAEPParameterSpec(..., MGF1ParameterSpec.SHA1, ...)`. SHA-1 rather than SHA-256 because that is what the Keystore implements: requesting MGF1-SHA256 is rejected at `init` with `InvalidKeyException`, since authorising a non-default MGF1 digest needs `setMgf1Digests`, which is **API 35+** and this app is minSdk 29. MGF1-SHA1 is not a weakness — OAEP's mask generation needs no collision resistance and the label digest is still SHA-256. `AuthBoundKeyTest` pins the round trip so this cannot drift again, and does it **without needing a fingerprint** by using an identically configured key with the auth requirement switched off.
 
-**Biometric enrolment is self-healing.** Every successful PIN unlock calls `ensureBiometricEnrolled`, and a failed unwrap discards the record so the next PIN unlock rewrites it. That repairs three otherwise-permanent states: a record written by a build with wrong crypto parameters, a fingerprint enrolled after the vault was created, and a key invalidated by an enrolment change. It is silent because wrapping uses the public half.
+**Biometric enrolment is self-healing.** Every successful PIN unlock calls `ensureBiometricEnrolled`, and a failed unwrap discards the record so the next PIN unlock rewrites it. Until it does there is nothing for a fingerprint to open, so `UnlockGate.biometricReady` asks for the record as well as the sensor; the app used to prompt anyway, accept the finger and then fail. That repairs three otherwise-permanent states: a record written by a build with wrong crypto parameters, a fingerprint enrolled after the vault was created, and a key invalidated by an enrolment change. It is silent because wrapping uses the public half.
 
 `enrolBiometric` catches `Exception` deliberately — biometric unlock is a convenience, and no Keystore surprise from an OEM may prevent a vault from being created.
 
 `androidx.security:security-crypto` reached 1.1.0 in July 2025 with **every API deprecated** in favour of "direct use of Android Keystore" — this is that, without the dependency.
 
-**The failed-attempt counter is persisted, deliberately.** The phase spec put the lockout entirely in `viewModelScope`, which a force-stop clears — five guesses, swipe away, repeat. `PinStore` keeps the count on disk and `LockViewModel.init` re-enters the lockout when it is already at the maximum, so restarting the app cannot reset the strikes or skip the wait. The attempts are only forgiven once a countdown has been served in full. This is verified on-device, not just in `LockViewModelTest`.
+**Five wrong PINs start a wait, and every further five a longer one**: 30 seconds, 1 minute, 5, 15, then an hour each time. `PinManager` owns the whole rule, so no screen can forget it, and refuses the right PIN during a wait too. Otherwise the wait would slow nobody down. The numbers are the point: at a flat 30 seconds every six-digit PIN could be tried in about 69 days, and now it takes over 20 years. An old four-digit vault goes from hours to about 83 days, which is a reason to offer changing the PIN.
 
-**Testability seams.** `PinStore` and `BiometricHelper` are interfaces for the same reason `KeyProvider` is: `SharedPreferences` and `BiometricManager` do not exist on a JVM, and without the split the PBKDF2 code and the whole lockout state machine could only be tested on a device. `PinManager` also takes its `CoroutineDispatcher`, so `LockViewModelTest` can put the hashing and `viewModelScope` on one test scheduler and run the 30-second countdown in virtual time.
+Four rules in it are easy to break. The count is cleared only by opening the vault, never by serving the wait, or the next wait would be short again. The end of the wait is stored in `elapsedRealtime`, so killing the app or changing the clock does nothing; after a reboot that clock restarts, and the wait starts over. A wait that has been served is erased, or a reboot would bring it back. And checks run one at a time under a mutex.
+
+**A fingerprint still works during a wait.** The wait exists because PINs can be guessed. The sensor has a lockout of its own, and refusing it would let anyone holding the phone lock its owner out for an hour.
+
+**Testability seams.** `VaultKeyStore` and `BiometricHelper` are interfaces for the same reason `KeyProvider` is: `SharedPreferences` and `BiometricManager` do not exist on a JVM, and without the split the PBKDF2 code and the whole lockout state machine could only be tested on a device. The dispatcher and the clock are passed in too, so `UnlockGateTest` can put the hashing, the countdown and the time itself on one test scheduler.
 
 **Raw PINs never reach a ViewModel field.** Entered digits live in the screen's `remember` state and are passed as call arguments only. Note `remember`, *not* `rememberSaveable` — saved instance state is written to disk by the framework, so a saveable PIN would be a plaintext PIN on disk.
 
@@ -326,9 +337,11 @@ The Keystore master key is non-exportable and device-bound, so it does *not* com
 
 **Passwords are encrypted per field, in the repository.** `CredentialEntity.encryptedPassword` holds a base64 `EncryptedPayload`; `CredentialRepositoryImpl` is the only place that encrypts or decrypts, via the mappers in `data/repository/CredentialMappers.kt`. SQLCipher already encrypts the whole file, so this second layer buys one specific thing: the password stays sealed even while the vault is open and the rest of the row is readable. Two consequences to respect — the column is never searchable (its ciphertext changes on every write, because the Keystore key mints a fresh IV), and the mappers live in `data`, not `domain/model`, because they reference a Room type and domain must not depend on data.
 
-**Reading a list never decrypts a password, and the types enforce it.** One Keystore decryption takes about 150 ms on a phone with a StrongBox chip. The list used to decrypt every row on the main thread to draw bullet characters: 40 entries froze an SM-S928B for 6.3 seconds on every unlock, and again on every search keystroke. Now `CredentialSummary` is what every list, search, match and autofill lookup returns, from `CredentialSummaryRow`, a projection that leaves `encrypted_password` out of the `SELECT`. `Credential` carries the password and comes only from `getById` and from `getAll`, which exists for export. Code that must work on either takes `CredentialInfo`. Measured on the same phone on 2026-12-27: list open in about 0.5 s including opening the database, search in 4 ms. **A new read that returns more than one row should return summaries.**
+**Reading a list never decrypts a password, and the types enforce it.** One Keystore decryption takes about 150 ms on a phone with a StrongBox chip. The list used to decrypt every row on the main thread to draw bullet characters: 40 entries froze an SM-S928B for 6.3 seconds on every unlock, and again on every search keystroke. Now `CredentialSummary` is what every list, search, match and autofill lookup returns, from `CredentialSummaryRow`, a projection that leaves `encrypted_password` out of the `SELECT`. `Credential` carries the password and comes only out of `getById` and `getAll`, which exists for export. Code that must work on either takes `CredentialInfo`. Measured on the same phone on 2026-12-27: list open in about 0.5 s including opening the database, search in 4 ms. **A new read that returns more than one row should return summaries.**
 
-A revealed password lives in the screen's `remember` and is fetched through `RevealCredentialUseCase`, which answers null for a row that will not decrypt instead of taking the app down. Keystore calls run on the dispatcher passed to `CredentialRepositoryImpl`: `suspend` alone does not leave the main thread. Export and import still cost 150 ms per password on such a phone, off the main thread.
+A revealed password lives in the screen's `remember` and is fetched through `RevealCredentialUseCase`, which answers null for a row that will not decrypt. Keystore calls run on the dispatcher passed to `CredentialRepositoryImpl`: `suspend` alone does not leave the main thread. Export and import still cost 150 ms per password on such a phone, off the main thread.
+
+**One unreadable password must never cost more than itself.** `getById` and `getAll` return `StoredCredential`, which is `Readable` or `Damaged`; the second has everything but the password. It is a type and not an exception because it was an exception, and three callers did not catch it: editing the entry, saving a look-alike of it, and exporting the vault all crashed. So one bad row meant no backup of any of the others. Now the form opens with an empty password box and says why, the duplicate dialog counts the password as something an update would change, and an export writes the rest and names what it left out, shown as an error because that file is not a full backup.
 
 **Do not encrypt in a ViewModel.** The DAO would happily accept a plaintext `String` with no compiler error, so every screen that writes would have to remember; one that forgets writes a readable password into the column. One class owning the boundary is what makes that unrepresentable.
 
@@ -431,7 +444,7 @@ Write the migration SQL *after* generating the schema, not before. `app/schemas/
 
 The one way data leaves the device, and the one way it comes back. `presentation/backup/` holds the screen and ViewModel, `domain/export/` the contracts (`VaultExportCodec`, `DocumentStore`) and `security/export/` their implementations.
 
-**Everything about this feature follows from one fact: the file leaves the device, and every other protection in the app does not.** Inside the app a 4-digit PIN is defensible because a non-exportable Keystore key binds it to this phone and a persisted five-strike lockout caps guessing. An export file has no device binding, no counter and no hardware gate — an attacker holding it gets unlimited, parallel, offline guesses. So:
+**Everything about this feature follows from one fact: the file leaves the device, and every other protection in the app does not.** Inside the app a 4-digit PIN is defensible because a non-exportable Keystore key binds it to this phone and a persisted, growing lockout caps guessing. An export file has no device binding, no counter and no hardware gate — an attacker holding it gets unlimited, parallel, offline guesses. So:
 
 - **The KDF is PBKDF2-HMAC-SHA256 at 600,000 iterations**, six times the PIN path's 100,000. The gap is not an inconsistency: the PIN's low cost is affordable *because* device binding already makes offline attack impossible, and here it is not. 600,000 is the OWASP figure and the order Bitwarden and 1Password ship.
 - **The passphrase minimum is 12 characters**, enforced in `ExportVaultUseCase` as well as the UI, and it deliberately is **not** the app PIN. PBKDF2 multiplies the cost of a guess; it cannot manufacture entropy nobody typed.
@@ -450,7 +463,7 @@ The header is plaintext on purpose — it leaks only that this is a VaultKeeper 
 
 **The passphrase is UTF-8 encoded before it reaches `PBEKeySpec`.** `PBEKeySpec` takes a `char[]` and leaves the char-to-byte conversion to the provider, and providers have historically disagreed — some encode UTF-8, some keep only the low byte of each char, which silently weakens a non-ASCII passphrase and makes the derived key implementation-dependent. Inside the app that is invisible; for a file meant to be reopened on another device, possibly on a different Android version, it is a file that stops opening. `deriveKey` pins the input to explicit UTF-8 bytes, and there is a test with Cyrillic and emoji in the passphrase.
 
-**Export re-authenticates; import does not.** Export is the only action in the app that puts every password into a file, and the only one whose damage survives locking the phone again — an unlocked handset left on a desk is otherwise enough. `exportTo` can only write a sealed vault, and only a passed re-authentication produces one, so the gate cannot be skipped by reaching the write directly; a cancelled file picker calls `cancelExport()`, which discards it. Import only adds rows and reveals nothing, so gating it would be ceremony. The asymmetry follows the damage. Re-auth reuses `PinManager.verifyPin`, so a wrong PIN there is a real GCM tag failure and counts toward the same persisted lockout.
+**Export re-authenticates; import does not.** Export is the only action in the app that puts every password into a file, and the only one whose damage survives locking the phone again — an unlocked handset left on a desk is otherwise enough. `exportTo` can only write a sealed vault, and only a passed re-authentication produces one, so the gate cannot be skipped by reaching the write directly; a cancelled file picker calls `cancelExport()`, which discards it. Import only adds rows and reveals nothing, so gating it would be ceremony. The asymmetry follows the damage. Re-auth runs through the same `UnlockGate` as the lock screen, so the limit on wrong PINs is the same one. It did not use to be: this prompt counted wrong PINs and never acted on the count, so an unlocked phone was enough to guess the PIN without limit.
 
 **The vault is sealed before the file picker opens, not after.** The picker can stay open longer than the auto-lock allows, and a lock takes the screen holding the typed passphrase with it. When sealing came after the picker, that produced "Use at least 12 characters" and an **empty file that looked like a backup**. Now what waits behind the picker is ciphertext, and an empty vault is caught before the picker creates anything. The picker request is a `Channel` collected only while the screen is resumed, because sealing takes about 150 ms per password on a StrongBox phone and the user may have left by then. If Android kills the app behind the picker the ciphertext is gone too; `exportTo` then says nothing was written rather than staying silent. Both cases were driven on an emulator on 2026-12-27.
 
@@ -479,7 +492,7 @@ A caution for anyone repeating this: the picker shows the `.vkx` with a generic 
 
 To repeat it, note that **`adb shell ls /sdcard/Download` shows nothing** under scoped storage — the file is only visible through MediaStore (`content query --uri content://media/external/downloads`), and `adb pull` of an absolute device path needs `MSYS_NO_PATHCONV=1` in Git Bash or the path gets rewritten to `C:/Program Files/Git/...`.
 
-**The biometric branch of the re-auth gate has no JVM test.** `BiometricPrompt` requires a `FragmentActivity`, which cannot be constructed off a device, and Kotlin's non-null parameter check rejects a stand-in null at the call boundary — so the erased-null trick does not work here. `LockViewModelTest` declines the same path for the same reason. The rule it would assert ("the cipher is the proof, not the callback") is the same line of code as `LockViewModel`'s.
+**The biometric branch of the re-auth gate has no JVM test.** `BiometricPrompt` requires a `FragmentActivity`, which cannot be constructed off a device, and Kotlin's non-null parameter check rejects a stand-in null at the call boundary — so the erased-null trick does not work here. `UnlockGateTest` declines the same path for the same reason. It is one line of code for both prompts, in `UnlockGate`, and it was driven with a simulated fingerprint on an emulator on 2026-12-27.
 
 ## Onboarding
 
@@ -519,18 +532,15 @@ section.
 
 **Everything here follows from one fact: this is the first code another app can cause to run.**
 
-- **A locked vault gets an authentication challenge, not silence.** Returning no datasets would
-  be easier and is wrong twice — it tells the user nothing is saved for a site that may have
-  plenty, and it makes the feature look broken exactly when it is working. So the response
-  carries an `IntentSender` and the system shows one "Unlock VaultKeeper" row. Nothing about the
-  vault is in that response; the datasets are built on the far side of `AutofillUnlockActivity`,
-  which reuses **`LockScreen` itself** — same keypad, same persisted five-strike lockout, same
-  Class 3 prompt. Autofill is not a second door into the vault, it is the same door.
+- **The dropdown holds one row and nothing from the vault.** "Unlock vault" or "Choose a login",
+  whether or not anything is saved for that app. Tapping it opens `AutofillUnlockActivity`: the real
+  `LockScreen` if the vault is locked, then `AutofillPickerScreen`, where the user picks. Autofill is
+  not a second door into the vault, it is the same door. `VaultAutofillService` never reads the vault.
 - **It refuses to fill VaultKeeper itself.** The credential form has a password box and the lock
   screen has a keypad; there is no legitimate case, so own-package requests are declined first.
-- **No match means no datasets, never a fallback to the whole vault.** A service that offers
-  everything when it cannot identify the caller trains the user to hand any password to any app
-  that asks, which is the entire mechanism of a phishing app.
+- **The picker says who is asking before it lists anything**: the site and the browser, or the app's
+  name and package. That line is the protection against a look-alike app. VaultKeeper cannot tell
+  whether an app is the bank it says it is, and the user can, if somebody shows them.
 
 **The limitation that cannot be engineered away.** Matching an *app* is a heuristic — reversing
 the first two labels of a package (`com.github.android` → `github.com`) plus a site-name match on
@@ -540,9 +550,13 @@ whole product rests on. Verification is therefore unavailable by construction, n
 unimplemented. What stands in for it is that **nothing is ever filled without a tap**: a package
 named `com.github.evil` can get GitHub entries *offered*, never filled.
 
-**When nothing matches, the whole vault is offered under a header saying so** — `FillResponse.setHeader`, reading "No saved login matches this app. Showing everything." That is a deliberate softening of "an unrecognised caller gets nothing", made one layer above `AutofillMatching`, which still returns an empty list. It exists because the package heuristic misses a predictable class of app: ones whose brand is not their second package label. Measured against the real matcher, `com.google.android.gm` derives `google.com` and misses an entry called Gmail; `com.twitter.android` derives `twitter.com` and misses one called X; `com.microsoft.office.outlook` derives `microsoft.com`; `com.snapwork.hdfc` derives `snapwork.com`; `net.one97.paytm` derives `one97.net`. Banking apps are heavily represented, which is where autofill is worth most, and without a fallback they are simply unreachable. Presenting that list *as if it had matched* would be the phishing-shaped mistake; saying "we do not recognise this app, choose for yourself" is an informed choice and is what mainstream managers do. **What is still missing is remembering the choice** — there is no per-credential package link, so a miss is a miss every time. That wants a nullable `package_name` column, matched exactly and ahead of the heuristic, and is the obvious next piece of work here.
+**When nothing matches, the picker lists everything and says that nothing matched.** `AutofillMatching` still returns an empty list; the fallback is made one layer above it. It exists because the package heuristic misses a predictable class of app: ones whose brand is not their second package label. Measured against the real matcher, `com.google.android.gm` derives `google.com` and misses an entry called Gmail; `com.twitter.android` derives `twitter.com` and misses one called X; `com.microsoft.office.outlook` derives `microsoft.com`; `com.snapwork.hdfc` derives `snapwork.com`; `net.one97.paytm` derives `one97.net`. Banking apps are heavily represented, which is where autofill is worth most. Presenting that list *as if it had matched* would be the phishing-shaped mistake. **What is still missing is remembering the choice**: there is no per-credential package link, so a miss is a miss every time. That wants a nullable `package_name` column, matched exactly and ahead of the heuristic, and is the obvious next piece of work here.
 
-**A reported web domain is used instead of the package, not alongside it**, and matched only on
+**Only a browser is believed about which website it is showing.** Any app can write `webDomain` into its own form, so a wallpaper app could claim to be github.com and be offered that login as a match. `AutofillTarget.identify` accepts the claim only from a package in `TrustedBrowsers` that is also signed with that browser's real certificate, since the name alone can be worn by a sideloaded app. For anyone else the claim is dropped from matching and shown to the user as something VaultKeeper cannot check. The list and certificates come from the one Google publishes for passkeys. Two consequences: a browser missing from the list is matched as an ordinary app, and **every package in it must also be in the manifest's `<queries>`**, or Android hides the browser and the check quietly answers no. `TrustedBrowsersTest` compares the two, and `SignatureBrowserVerifierTest` checks the certificates against the browsers installed on the device.
+
+**The site is that of the page the password box is in**, not the first one named on the screen, so an embedded page is not filled as the page around it. That depends on the browser saying so: Chromium's web view was seen reporting only the main page's site for a box inside an embedded one.
+
+**A believed web domain is used instead of the package, not alongside it**, and matched only on
 exact host equality through `CredentialMatching.host` — the same normaliser duplicate detection
 uses, so the two features cannot disagree about what "the same site" means, and `dev.example.com`
 stays distinct from `prod.example.com`. Two consequences worth knowing: a credential saved with
@@ -550,27 +564,26 @@ stays distinct from `prod.example.com`. Two consequences worth knowing: a creden
 because a domain is a precise signal and a package name is not), and matching by brand label from
 a domain was rejected outright — `github.net` would otherwise be offered GitHub credentials.
 
-**The API 33 split is real and unavoidable.** Android 13 deprecated `Dataset.Builder.setValue` and
-`FillResponse.Builder.setAuthentication` in favour of a `Field`/`Presentations` pair that is itself
-API 33, against `minSdk 29`. Both spellings are needed; every branch lives in
-`AutofillPresentations` and the `@Suppress("DEPRECATION")` is scoped to the two legacy calls, so
-no other file in the package carries a version check.
+**The API 33 split is real and unavoidable.** Android 13 deprecated `Dataset.Builder.setValue` in
+favour of a `Field`/`Presentations` pair that is itself API 33, against `minSdk 29`. Both spellings
+are needed; both live in `AutofillPresentations`, with the `@Suppress("DEPRECATION")` scoped to the
+legacy one.
 
 **The dataset row layout is a `RemoteViews`, inflated in the *asking* app's process.** That rules
 out Compose, data binding, custom views and theme attributes — everything in
 `res/layout/autofill_dataset.xml` is a literal. Its icon is `ic_autofill_badge`, **not** `@mipmap/ic_launcher`: the launcher icon is a 108dp adaptive icon whose background layer is meant to be masked by a launcher, and a RemoteViews masks nothing, so it rendered as an oversized indigo block bleeding out of the row. The badge is a self-contained 24dp tile reusing the same shield path. Keep labels short too — the fill UI sizes to the anchored field and truncates around fourteen characters, which is why the unlock row reads "Unlock vault" rather than "Unlock VaultKeeper". It carries `tools:ignore="UseCompatTextViewDrawableXml"`
 because lint asks for an AppCompat attribute this app deliberately does not have and which could
-not resolve in another process anyway. **The row never shows the password**, only site and username.
+not resolve in another process anyway. **The other app can read the row**, so the one sent back after a pick is labelled with the username it is about to be given, not with the entry's name.
 
 **Testing splits where the framework does.** The matching rules and the field classifier are pure
-objects in `domain` with 25 JVM tests; `AutofillStructureParser`'s tree walk has none and never
+objects in `domain` with JVM tests; `AutofillStructureParser`'s tree walk has none and never
 will, because an `AssistStructure` has no public constructor. `AutofillFieldClassifierTest` pins
 the three platform hint strings domain has to hardcode against `android.view.View` — legal in a
 test because a `String` constant is inlined at compile time.
 
-**No password is in the dropdown, and that closes a leak rather than saving work.** An authentication result travels *through the app being filled*: the framework launches `AutofillUnlockActivity` on that app's behalf, so what the activity replies with is delivered to that app's process before the system sees it. Rows used to carry their passwords, so unlocking from a login form handed the app behind it every password in the list before anything was tapped — and with the "Showing everything" fallback, the list is the whole vault. Demonstrated on 2026-12-27 by dumping the harness's heap after an unlock: the old build left both matching passwords in it, the current one none until a row is tapped, and then only that row's.
+**Everything sent to the dropdown passes through the app being filled.** The framework delivers both the response and the activity's reply to that app's own process. The dropdown used to list the matching logins, so any app with a login form could read which accounts the user has, and with the "show everything" fallback that was every site and username in the vault. Earlier still the rows carried passwords. That is why choosing happens inside VaultKeeper. Checked on 2026-12-27 by searching the harness's memory: nothing from the vault in it with the picker open, and after a pick only that one username and password.
 
-So each row holds a username, a null password and its own `PendingIntent` naming one credential id, and the activity decrypts that one. Three things about those intents matter: **every extra is always set, even to null or `NO_ID`**, because the app being filled does the sending and could supply one that was missing; each has a random `identifier`, because Android treats intents differing only in extras as the same one and a second form would cancel the first form's rows; and the reply is marked ephemeral so the system does not keep a readable password after the vault locks. **Still open:** after an unlock that app can see the site names and usernames in the rows. Closing that means choosing the entry inside VaultKeeper instead of in the dropdown.
+Three things about the `PendingIntent` matter: **every extra is always set, even to null**, because the app being filled does the sending and could supply one that was missing; it has a random `identifier`, because Android treats intents differing only in extras as the same one and a second form would cancel the first form's row; and the reply is marked ephemeral so the system does not keep a readable password after the vault locks. The authentication is set on the dataset and not on the response, because only then may the reply be a single dataset.
 
 **`dagger.Lazy` is gone from both entry points and is no longer needed.** It was load-bearing while resolving a repository opened the database, which threw when the vault was locked and killed the process. Injecting `VaultConnection` opens nothing. The rule it stood for still holds in a new form: nothing may open the database except through `VaultConnection`.
 
@@ -579,21 +592,20 @@ and shows "Autofill is on" once chosen. There is deliberately **no way for the a
 itself**; Android requires the user to pick the service, and `AutofillSetup.enableIntent` only asks.
 The menu entry is hidden entirely where the platform reports no autofill support.
 
-**Verified end to end on hardware** (SM-S928B, 2026-09-02, signed release build), against the
-throwaway app in `tools/autofill-harness/` — which exists because there was no other way to do it.
+**Verified on an emulator on 2026-12-27**, against the throwaway app in `tools/autofill-harness/` — which exists because there was no other way to do it.
 An autofill service only runs inside *other* apps, and this one refuses its own package, so the
 fill path cannot be exercised from within VaultKeeper. Both branches were driven:
 
-- **Vault locked** — focusing the harness's Username field produced one row reading "Unlock
-  VaultKeeper"; tapping it opened `AutofillUnlockActivity` with the real lock screen; a six-digit
-  PIN turned it into `GitHub — alice@example.com`; tapping that filled both boxes, the password
-  arriving as eleven bullets in a field the tree reports as `password="true"`.
-- **Vault already unlocked** — the credential row appears directly, with no challenge.
+- **Vault locked** — one row reading "Unlock vault", then the real lock screen, then the picker, by
+  PIN and by fingerprint. Picking filled both boxes.
+- **Vault already unlocked** — "Choose a login", then the picker with no challenge.
+- **Apps that lie** — one claiming to show github.com, and one doing it under Firefox's package name
+  with the wrong signature. Neither was offered the GitHub login as a match, and both got the warning.
+- **Left alone for a minute** — the picker locks with the vault. The row may still say "Choose a
+  login", because Android keeps the old answer; tapping it asks for an unlock.
 
-In both cases **only the matching credential was offered**: the harness is
-`com.github.testharness`, which reverses to `github.com` and matches the credential saved with that
-URL, while the Gmail entry saved for `mail.google.com` was correctly absent. That makes the
-filtering observable rather than merely asserted in a unit test.
+The harness is `com.github.testharness`, which reverses to `github.com` and so matches a credential
+saved with that URL. The fill path was also driven on hardware on 2026-09-02, before the picker.
 
 Two dead ends are recorded so nobody repeats them:
 

@@ -41,7 +41,11 @@ interface VaultKeyStore {
      */
     fun readFailedAttempts(): Int
 
-    fun writeFailedAttempts(count: Int)
+    /** When the current wait ends, on the clock PinManager uses, or 0 when there is none. */
+    fun readLockedUntil(): Long
+
+    /** One call for both, so that being killed halfway cannot record a strike without its wait. */
+    fun writeFailures(attempts: Int, lockedUntil: Long)
 
     /** Wipes every record, abandoning the vault. */
     fun clear()
@@ -89,8 +93,13 @@ class SharedPreferencesVaultKeyStore(
 
     override fun readFailedAttempts(): Int = preferences.getInt(KEY_FAILED_ATTEMPTS, 0)
 
-    override fun writeFailedAttempts(count: Int) {
-        preferences.edit(commit = true) { putInt(KEY_FAILED_ATTEMPTS, count) }
+    override fun readLockedUntil(): Long = preferences.getLong(KEY_LOCKED_UNTIL, 0L)
+
+    override fun writeFailures(attempts: Int, lockedUntil: Long) {
+        preferences.edit(commit = true) {
+            putInt(KEY_FAILED_ATTEMPTS, attempts)
+            putLong(KEY_LOCKED_UNTIL, lockedUntil)
+        }
     }
 
     override fun clear() {
@@ -103,5 +112,6 @@ class SharedPreferencesVaultKeyStore(
         private const val KEY_PIN_SALT = "pin_salt"
         private const val KEY_BIOMETRIC_WRAPPED = "passphrase_by_biometric"
         private const val KEY_FAILED_ATTEMPTS = "failed_attempts"
+        private const val KEY_LOCKED_UNTIL = "locked_until"
     }
 }

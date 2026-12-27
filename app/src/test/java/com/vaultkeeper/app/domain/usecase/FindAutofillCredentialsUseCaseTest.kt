@@ -14,6 +14,9 @@ class FindAutofillCredentialsUseCaseTest {
     private val repository = FakeCredentialRepository()
     private val findAutofillCredentials = FindAutofillCredentialsUseCase(repository)
 
+    private fun target(packageName: String) =
+        AutofillTarget.identify(packageName, claimedDomain = null, browsers = { false })
+
     private fun credential(
         id: Long,
         siteName: String,
@@ -37,7 +40,7 @@ class FindAutofillCredentialsUseCaseTest {
             credential(2, "GitHub", "bob", updatedAt = 9_000),
         )
 
-        val result = findAutofillCredentials(AutofillTarget("com.github.android", null))
+        val result = findAutofillCredentials(target("com.github.android"))
 
         assertEquals(listOf(2L, 1L), result.map { it.id })
     }
@@ -46,14 +49,14 @@ class FindAutofillCredentialsUseCaseTest {
     fun `an unrecognised caller gets an empty list rather than the vault`() = runTest {
         repository.stored.value = listOf(credential(1, "GitHub", "alice", updatedAt = 1_000))
 
-        val result = findAutofillCredentials(AutofillTarget("com.unknown.app", null))
+        val result = findAutofillCredentials(target("com.unknown.app"))
 
         assertTrue(result.isEmpty())
     }
 
     @Test
     fun `an empty vault is not an error`() = runTest {
-        val result = findAutofillCredentials(AutofillTarget("com.github.android", null))
+        val result = findAutofillCredentials(target("com.github.android"))
 
         assertTrue(result.isEmpty())
     }

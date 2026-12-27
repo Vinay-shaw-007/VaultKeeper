@@ -10,18 +10,19 @@ import com.vaultkeeper.app.domain.model.CredentialMatching
 //
 // Two rules do most of the work.
 //
-// **A reported web domain wins outright.** When a browser fills a login form it reports the site
+// **A browser's web domain wins outright.** When a browser fills a login form it reports the site
 // while keeping its own package name, so Chrome on github.com arrives as packageName
 // "com.android.chrome" with webDomain "github.com". Matching the package there would offer
 // whatever the user has saved under "Chrome" on every site they visit, so the domain is used
-// *instead of* the package rather than alongside it.
+// *instead of* the package rather than alongside it. Only a recognised browser can put a value
+// there: AutofillTarget.identify is the one way to make a target, and it checks.
 //
 // **This object never falls back.** An unrecognised caller gets an empty list here, and that is
 // the correct answer to "I do not know who you are" -- matching is a question with a yes or a no,
 // and softening it would leave nowhere to state the difference.
 //
-// The *service* does fall back, and deliberately: when this returns nothing it offers the whole
-// vault under a header saying the app was not matched. That is not this object quietly changing
+// The *picker* does fall back, and deliberately: when this returns nothing it lists the whole
+// vault under a line saying the app was not matched. That is not this object quietly changing
 // its mind, it is a different decision made one layer up, where there is a screen to put the
 // warning on. It exists because the package heuristic below misses a predictable class of app --
 // ones whose brand is not their second package label, which includes most banking apps -- and a
@@ -34,9 +35,10 @@ import com.vaultkeeper.app.domain.model.CredentialMatching
 // domain and checking it names the app's signing certificate -- and that requires network access.
 // This app has no INTERNET permission, which is the single claim the whole product rests on, so
 // verification is not merely unimplemented but unavailable by construction. What stands in for it
-// is that autofill here never fills anything on its own: the system shows which app is asking and
+// is that autofill here never fills anything on its own: VaultKeeper shows which app is asking and
 // the user taps the entry they want. A package named com.github.evil can get GitHub entries
-// *offered*; it cannot get them filled without the user choosing one.
+// *offered*; it cannot get them filled without the user choosing one, and it is not told what was
+// on offer.
 object AutofillMatching {
 
     /** Whether [credential] may be offered to [target]. */

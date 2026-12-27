@@ -5,6 +5,8 @@ import com.vaultkeeper.app.data.local.FakeVaultTables
 import com.vaultkeeper.app.data.local.OpenVault
 import com.vaultkeeper.app.data.local.VaultConnection
 import com.vaultkeeper.app.domain.model.Credential
+import com.vaultkeeper.app.domain.model.StoredCredential
+import com.vaultkeeper.app.security.EncryptedPayload
 import com.vaultkeeper.app.security.FakeKeyProvider
 import com.vaultkeeper.app.security.KeyProvider
 import com.vaultkeeper.app.security.KeystoreManager
@@ -85,7 +87,7 @@ class CredentialRepositoryImplTest {
     fun `a stored credential round-trips back to its plaintext password`() = runTest {
         repository.add(credential())
 
-        val loaded = requireNotNull(repository.getById(1))
+        val loaded = requireNotNull(readable(repository.getById(1)))
 
         assertEquals(PLAINTEXT, loaded.password)
         assertEquals("GitHub", loaded.siteName)
@@ -104,14 +106,14 @@ class CredentialRepositoryImplTest {
         // A fresh IV per operation. Equal ciphertexts would let an observer of the database file
         // see which accounts share a password without decrypting anything.
         assertNotEquals(ciphertexts[0], ciphertexts[1])
-        assertEquals(listOf(PLAINTEXT, PLAINTEXT), repository.getAll().map { it.password })
+        assertEquals(listOf(PLAINTEXT, PLAINTEXT), repository.getAll().map { readable(it)?.password })
     }
 
     @Test
     fun `getById decrypts and a missing id returns null`() = runTest {
         val id = repository.add(credential())
 
-        assertEquals(PLAINTEXT, repository.getById(id)?.password)
+        assertEquals(PLAINTEXT, readable(repository.getById(id))?.password)
         assertNull(repository.getById(id + 999))
     }
 
@@ -123,7 +125,7 @@ class CredentialRepositoryImplTest {
 
         val stored = dao.rows.value.single()
         assertFalse(stored.encryptedPassword.contains("rotated-password"))
-        assertEquals("rotated-password", repository.getById(id)?.password)
+        assertEquals("rotated-password", readable(repository.getById(id))?.password)
     }
 
     @Test
@@ -144,6 +146,45 @@ class CredentialRepositoryImplTest {
         repository.delete(id)
 
         assertEquals(0, repository.observeAll().first().size)
+    }
+
+    @Test
+    fun `a password that will not open is reported and the others still open`() = runTest {
+        repository.add(credential(siteName = "Altered"))
+        repository.add(credential(siteName = "Never sealed"))
+        repository.add(credential(siteName = "Fine"))
+        dao.rows.value = dao.rows.value.map { row ->
+            when (row.siteName) {
+                // One character changed, as a failing flash block or an edited file would.
+                "Altered" -> row.copy(encryptedPassword = row.encryptedPassword.flipLastByte())
+                "Never sealed" -> row.copy(encryptedPassword = "not base64 at all!")
+                else -> row
+            }
+        }
+
+        val opened = repository.getAll().associateBy {
+            when (it) {
+                is StoredCredential.Readable -> it.credential.siteName
+                is StoredCredential.Damaged -> it.summary.siteName
+            }
+        }
+
+        assertTrue(opened["Altered"] is StoredCredential.Damaged)
+        assertTrue(opened["Never sealed"] is StoredCredential.Damaged)
+        assertEquals(PLAINTEXT, readable(opened["Fine"])?.password)
+        // Everything but the password survives, which is what lets the entry be repaired.
+        val damaged = repository.getById(1) as StoredCredential.Damaged
+        assertEquals("vinay@example.com", damaged.summary.username)
+        assertEquals("https://altered.example.com", damaged.summary.siteUrl)
+    }
+
+    private fun readable(stored: StoredCredential?) =
+        (stored as? StoredCredential.Readable)?.credential
+
+    private fun String.flipLastByte(): String {
+        val payload = EncryptedPayload.fromBase64String(this)
+        val altered = payload.ciphertext.copyOf().also { it[it.lastIndex] = (it.last() + 1).toByte() }
+        return EncryptedPayload(payload.iv, altered).toBase64String()
     }
 
     @Test

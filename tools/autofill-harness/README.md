@@ -42,7 +42,7 @@ Make VaultKeeper the provider first, for the user `adb shell am get-current-user
 
 ```
 adb shell settings put secure autofill_service \
-  com.vaultkeeper.app/com.vaultkeeper.app.autofill.VaultAutofillService
+  com.vinayshaw.vaultkeeper.debug/com.vaultkeeper.app.autofill.VaultAutofillService
 ```
 
 Then, with a credential saved for `https://github.com`, launch the harness and tap Username.
@@ -53,10 +53,10 @@ above. That keeps this directory to five small source files.
 
 ## What a passing run looks like
 
-With the vault **locked**: one row reading `Unlock VaultKeeper` → tapping it opens
-`AutofillUnlockActivity` with the real lock screen → PIN or fingerprint → the row becomes
-`GitHub — alice@example.com` → tapping that fills both fields.
+With the vault **locked**: one row reading `Unlock vault` → tapping it opens
+`AutofillUnlockActivity` with the real lock screen → PIN or fingerprint → a list inside VaultKeeper
+headed by this app's name, with `GitHub` in it → tapping that fills both fields.
 
-With the vault **already unlocked**: the credential row appears directly, no challenge.
+With the vault **already unlocked**: the row reads `Choose a login` and the list opens directly.
 
-In both cases only the matching credential is offered.
+In both cases only the matching credential is listed, with the rest behind `Show all logins`.

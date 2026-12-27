@@ -17,9 +17,8 @@ import com.vaultkeeper.app.domain.repository.CredentialRepository
 // saved as "https://www.github.com/login" for a request from github.com -- exactly the case the
 // normaliser exists to catch.
 //
-// What it does not read is passwords. Android abandons a fill request after five seconds, and
-// decrypting a whole vault can take longer than that. Only the row the user taps is ever
-// decrypted, by AutofillUnlockActivity.
+// What it does not read is passwords. The list has to appear at once, and decrypting a whole vault
+// can take seconds. Only the row the user taps is ever decrypted, by AutofillPickerViewModel.
 class FindAutofillCredentialsUseCase(
     private val repository: CredentialRepository,
 ) {
@@ -45,7 +44,7 @@ class FindAutofillCredentialsUseCase(
      * This is the deliberate escape hatch from the matcher, and it is separated from [invoke]
      * rather than folded into it so that "these matched" and "these are everything" can never be
      * confused at the call site -- the caller has to ask for the second explicitly, and label the
-     * dropdown accordingly.
+     * list accordingly.
      *
      * It exists because the package heuristic misses a predictable and important class of app:
      * ones whose brand is not their second package label. com.google.android.gm derives

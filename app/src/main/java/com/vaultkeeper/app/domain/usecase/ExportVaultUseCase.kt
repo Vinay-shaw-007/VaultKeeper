@@ -2,6 +2,7 @@ package com.vaultkeeper.app.domain.usecase
 
 import com.vaultkeeper.app.domain.export.DocumentStore
 import com.vaultkeeper.app.domain.export.VaultExportCodec
+import com.vaultkeeper.app.domain.model.StoredCredential
 import com.vaultkeeper.app.domain.repository.CredentialRepository
 import com.vaultkeeper.app.domain.repository.GroupRepository
 import kotlinx.coroutines.CoroutineDispatcher
@@ -45,17 +46,30 @@ class ExportVaultUseCase(
                 return@withContext SealResult.PassphraseTooShort
             }
 
-            val credentials = repository.getAll()
+            val stored = repository.getAll()
             // Nothing to protect, so write nothing. An empty file would still look like a valid
             // backup and leave the user believing their vault was saved somewhere.
-            if (credentials.isEmpty()) return@withContext SealResult.EmptyVault
+            if (stored.isEmpty()) return@withContext SealResult.EmptyVault
+
+            // An entry whose password will not open is left out, because the file has nothing to
+            // say about it, but one bad entry must not cost the user a backup of the other forty.
+            // It is left out by name: a backup that is quietly incomplete is found out about on
+            // the new phone, when the old one is gone.
+            val credentials = stored.filterIsInstance<StoredCredential.Readable>().map { it.credential }
+            val leftOut = stored.filterIsInstance<StoredCredential.Damaged>()
+                .map { it.summary.fullName }
+            if (credentials.isEmpty()) return@withContext SealResult.NothingReadable
 
             // Every group, not only the ones in use: an empty group is still something the user
             // made, and a backup that quietly drops it does not restore the vault they had.
             val groupNames = groupRepository.getAll().map { it.name }
 
             SealResult.Sealed(
-                SealedVault(codec.encrypt(credentials, groupNames, passphrase), credentials.size),
+                SealedVault(
+                    bytes = codec.encrypt(credentials, groupNames, passphrase),
+                    count = credentials.size,
+                    leftOut = leftOut,
+                ),
             )
         }
 
@@ -74,7 +88,7 @@ class ExportVaultUseCase(
                 sealed.wipe()
             }
 
-            ExportResult.Exported(sealed.count)
+            ExportResult.Exported(sealed.count, sealed.leftOut)
         }
 
     companion object {
@@ -91,8 +105,12 @@ class ExportVaultUseCase(
     }
 }
 
-/** An encrypted copy of the vault that has not been written anywhere yet. */
-class SealedVault(val bytes: ByteArray, val count: Int) {
+/**
+ * An encrypted copy of the vault that has not been written anywhere yet.
+ *
+ * [leftOut] names the entries that are not in it because their passwords could not be read.
+ */
+class SealedVault(val bytes: ByteArray, val count: Int, val leftOut: List<String>) {
 
     /**
      * The sealed bytes are not secret without the passphrase, but they are still every password the
@@ -105,11 +123,14 @@ class SealedVault(val bytes: ByteArray, val count: Int) {
 sealed interface SealResult {
     class Sealed(val vault: SealedVault) : SealResult
     data object EmptyVault : SealResult
+
+    /** There are entries, and not one of their passwords can be decrypted. */
+    data object NothingReadable : SealResult
     data object PassphraseTooShort : SealResult
 }
 
 /** What writing the sealed vault did. */
 sealed interface ExportResult {
-    data class Exported(val count: Int) : ExportResult
+    data class Exported(val count: Int, val leftOut: List<String>) : ExportResult
     data class WriteFailed(val reason: String) : ExportResult
 }

@@ -2,7 +2,9 @@ package com.vaultkeeper.app.di
 
 import android.content.Context
 import android.os.SystemClock
+import com.vaultkeeper.app.autofill.SignatureBrowserVerifier
 import com.vaultkeeper.app.data.local.VaultDatabase
+import com.vaultkeeper.app.domain.autofill.BrowserVerifier
 import com.vaultkeeper.app.domain.export.DocumentStore
 import com.vaultkeeper.app.domain.export.VaultExportCodec
 import com.vaultkeeper.app.security.AndroidBiometricHelper
@@ -87,7 +89,7 @@ object SecurityModule {
         SharedPreferencesVaultKeyStore(context)
 
     // The dispatcher is passed in rather than referenced inside PinManager so the PBKDF2 work can
-    // be moved onto a test scheduler, which is what makes LockViewModel's lockout deterministic
+    // be moved onto a test scheduler, which is what makes the lockout tests deterministic
     // under virtual time instead of racing a real background thread.
     @Provides
     @Singleton
@@ -95,7 +97,7 @@ object SecurityModule {
         passphraseProvider: VaultPassphraseProvider,
         store: VaultKeyStore,
         session: VaultSession,
-    ): PinManager = PinManager(passphraseProvider, store, session)
+    ): PinManager = PinManager(passphraseProvider, store, session, SystemClock::elapsedRealtime)
 
     @Provides
     @Singleton
@@ -114,6 +116,11 @@ object SecurityModule {
             backstop = JobSchedulerWipeBackstop(context),
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
         )
+
+    @Provides
+    @Singleton
+    fun provideBrowserVerifier(@ApplicationContext context: Context): BrowserVerifier =
+        SignatureBrowserVerifier(context)
 
     @Provides
     @Singleton

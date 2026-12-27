@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -189,8 +190,9 @@ private fun LockPage(active: Boolean, modifier: Modifier = Modifier) {
             Padlock(openness = openness, modifier = Modifier.size(112.dp))
             Spacer(Modifier.height(28.dp))
             // The real component from the real lock screen, so what is demonstrated here is
-            // literally what the screen after next will look like.
-            PinDots(enteredCount = entered)
+            // literally what the screen after next will look like. Silent, because it is a picture of
+            // somebody typing and not the reader's own digits.
+            PinDots(enteredCount = entered, modifier = Modifier.clearAndSetSemantics { })
         }
     }
 }

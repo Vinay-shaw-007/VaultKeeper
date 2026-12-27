@@ -13,6 +13,7 @@ class InMemoryVaultKeyStore : VaultKeyStore {
     private var salt: String? = null
     private var biometricWrapped: String? = null
     private var attempts = 0
+    private var lockedUntil = 0L
 
     override fun readPinWrappedPassphrase(): String? = pinWrapped
 
@@ -38,8 +39,11 @@ class InMemoryVaultKeyStore : VaultKeyStore {
 
     override fun readFailedAttempts(): Int = attempts
 
-    override fun writeFailedAttempts(count: Int) {
-        attempts = count
+    override fun readLockedUntil(): Long = lockedUntil
+
+    override fun writeFailures(attempts: Int, lockedUntil: Long) {
+        this.attempts = attempts
+        this.lockedUntil = lockedUntil
     }
 
     override fun clear() {
@@ -47,5 +51,6 @@ class InMemoryVaultKeyStore : VaultKeyStore {
         salt = null
         biometricWrapped = null
         attempts = 0
+        lockedUntil = 0L
     }
 }
